@@ -35,7 +35,8 @@ Settings (the dialog's "Inlay" card):
 | d | pocket depth (female floor) | 3 mm |
 | g | glue gap: the plug's face sits this far above the pocket floor | 0.2 mm |
 | e | extra plug height: the plug stands proud of the surface by about this, sanded off later | 1 mm |
-| pad | how far the male's cleared background reaches past the shapes | 6 mm |
+| pad (the lip) | how far the male's cleared floor reaches past the plug: the flange of backing round it | 6 mm |
+| cutout | the male: off (lip stays in the board), free (cut out through the lip), tabs (4 tabs) | off |
 
 **Female** (stock thickness Tf, zero on top):
 
@@ -48,8 +49,12 @@ Settings (the dialog's "Inlay" card):
 1. P = S inset by (d − g)·k. This is the plug's face outline (a little larger than F: it sits g above the floor).
 2. dm = d − g + e: the depth of the cut, which is the plug's height.
 3. B = P outset by dm·k. This is the plug's outline at the bottom of the cut.
-4. Flat end mill clears the halo, (B outset by pad) minus B, to depth dm. The walls at B.
-5. V-bit, tip at depth dm, follows B's outline (outside, as an outside cut). Its cone at the top surface reaches P.
+4. Flat end mill clears the lip, (B outset by pad) minus B, to depth dm. The walls at B.
+5. V-bit, tip at depth d - g, follows B's outline (outside, as an outside cut). Its cone at the top surface reaches P.
+6. Optional cut-out (last, it frees the piece): the end mill goes round B outset by pad, through the stock, with or
+   without tabs. The plug is then a piece on a flange of backing, `pad` wide (the **lip**), for a bandsaw or a flush trim
+   router (its bearing rides on the plug's vertical foot, the extra height). Without it the lip stays in the board.
+   Tabs are no taller than 60 % of the backing under the lip (T - dm), so they stand in the lip and not in the air.
 
 Why it fits: the pocket's outline at depth z is S inset by z·k; the plug's outline at height h above its face
 is P outset by h·k. Seat the plug with its face at depth d − g: the pocket's outline there is S inset by (d − g)·k = P,
@@ -105,7 +110,8 @@ files and do it the same way. (The same block would let ncCut2D reopen a drawing
 - **Two end mills.** One flat bit clears each area. A big bit for the bulk and a small one for the corners and narrow
   places (ncCut2D's `corners` op does this for 3D) would cut run time a lot: the male's background took 5 min
   with a 1/8" bit in the harness.
-- Straight-bit inlays, cutting the male's block out, the assembled preview and a Load that loads both: below.
+- The male's lip and optional cut-out (2026-12-16, asked for by the user after trying test.1 on the Pi).
+- Straight-bit inlays, the assembled preview and a Load that loads both: below.
 
 ## Prototype scope (V-bit only)
 
@@ -114,7 +120,7 @@ G-code for both, and the dialog switch. Left out on purpose:
 
 - **Straight bit inlays** (no taper): the female is a pocket; the plug needs its outside corners rounded to the
   pocket's corner radius, and a clearance. Next.
-- **Cutting the plug block out** (outline with tabs). Today the male is the raised plug in a cleared halo.
+- Tab count is fixed at 4 in the dialog (the planner takes `inlay.tabs`).
 - **Assembled preview** (the plug in the pocket).
 - **Several colours / layers** to different woods (one drawing, three woods).
 - **Pruning ncCut2D's other cuts** (outside, inside, chamfer, tabs): the prototype carries them; delete once

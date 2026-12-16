@@ -150,3 +150,39 @@ test('inlay: a narrow floor strip the end mill cannot enter is warned about (an 
   const shallow = N.planInlay(a, tools, jobOf(a, { depth: 2 }), 'female');
   assert.ok(!shallow.warnings.some((x) => /can't reach/.test(x.text)), shallow.warnings.map((x) => x.text).join(' | '));
 });
+
+test('inlay: the male can be cut out through its lip, with or without tabs', () => {
+  const a = ring();
+  const none = N.planInlay(a, tools, jobOf(a), 'male');
+  assert.ok(!none.ops.some((o) => o.kind === 'cutout'), 'off by default');
+  const free = N.planInlay(a, tools, jobOf(a, { cutout: 'free', pad: 4 }), 'male');
+  assert.deepEqual(free.ops.map((o) => o.kind), ['pocket', 'inlayv', 'cutout'], 'the cutout is last');
+  const cut = free.ops[2];
+  assert.equal(cut.tabs, false);
+  assert.ok(cut.zBottom < 0, 'through the stock');
+  // The cut goes round the plug's foot plus the lip: the foot is ~ the drawing (Ø40), so Ø48
+  const b = N.clip.bounds(cut.region);
+  assert.ok(Math.abs(b.maxX - b.minX - 48) < 0.5, `${b.maxX - b.minX}`);
+  assert.ok(free.stock.width < 48 + 2 * 5 + 0.5 && free.stock.width > 48, 'the stock is the lip plus the margin');
+  // Only the lip is cleared, not the board round it
+  assert.ok(N.clip.area(free.ops[0].region) < N.clip.area(none.ops[0].region));
+  const tabbed = N.planInlay(a, tools, jobOf(a, { cutout: 'tabs', pad: 4 }), 'male');
+  assert.equal(tabbed.ops[2].tabs, true);
+  assert.equal(tabbed.job.tabs.enabled, true);
+  // Tabs are no taller than the backing under the lip (6 - 3.8 = 2.2 mm)
+  assert.ok(tabbed.job.tabs.height <= 2.2 * 0.6 + 1e-9, `${tabbed.job.tabs.height}`);
+  // The female never gets one
+  assert.ok(!N.planInlay(a, tools, jobOf(a, { cutout: 'tabs' }), 'female').ops.some((o) => o.kind === 'cutout'));
+  // It makes a program: the cutout holds back at tab height on the tab spans
+  for (const plan of [free, tabbed]) {
+    const p = N.toolpaths(plan);
+    assert.ok(p.ops[2].moves.length > 20);
+    assert.ok(Math.min(...p.ops[2].moves.map((m) => m.z)) < 0);
+    assert.equal(N.simulate(p, 0.2).collisions.length, 0);
+  }
+  // Along a tab the tool rides at the tab's height: level feed moves at exactly that z (the step-down laps are elsewhere)
+  const level = (p, z) => N.toolpaths(p).ops[2].moves.filter((m, i, all) => !m.r && i && !all[i - 1].r && Math.abs(m.z - z) < 1e-6 && Math.abs(all[i - 1].z - z) < 1e-6 && Math.hypot(m.x - all[i - 1].x, m.y - all[i - 1].y) > 0.1).length;
+  const h = tabbed.job.tabs.height;
+  assert.ok(level(tabbed, h) >= 4, 'the tool rides at the tab height over each tab');
+  assert.equal(level(free, h), 0, 'no tabs: it stays down');
+});

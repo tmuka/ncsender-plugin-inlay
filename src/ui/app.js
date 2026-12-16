@@ -577,7 +577,9 @@ export function mountApp(root, host, engine) {
         ${field('depth', 'Pocket depth', 'How deep the pocket goes. A V-bit this deep must be wide enough.')}
         ${field('gap', 'Glue gap', 'The plug sits this far above the pocket floor, for glue.')}
         ${field('extra', 'Extra plug height', 'The plug stands this far proud of the pocket: plane or sand it flush.')}
-        ${field('pad', 'Clear round the plug', 'How far past the shapes the plug\u2019s wood is cleared away.')}
+        ${field('pad', 'Lip round the plug', 'The male\u2019s floor is cleared this far past the plug, leaving a lip of backing to hold, saw or flush-trim.')}
+        <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Cut the plug out</div><div class="ncc-row-sub">${{ off: 'No: the lip stays in the board (saw or trim it yourself).', free: 'Through the lip, so the plug comes free.', tabs: 'Through the lip, leaving 4 tabs to snap or saw.' }[i.cutout] || ''}</div></div>
+          <div class="ncc-seg" role="group" aria-label="Cut the plug out">${[['off', 'No'], ['free', 'Cut out'], ['tabs', 'With tabs']].map(([v, l]) => `<button type="button" class="${i.cutout === v ? 'sel' : ''}" data-inlay-cutout="${v}">${l}</button>`).join('')}</div></div>
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">V-bit angle</div><div class="ncc-row-sub">The nearest in your Tool Library. Both parts use the same bit.</div></div>
           <div class="ncc-seg" role="group" aria-label="V-bit angle">${[60, 90].map((v) => `<button type="button" class="${i.angle === v ? 'sel' : ''}" data-inlay-angle="${v}">${v}\u00b0</button>`).join('')}</div></div>
       </div>
@@ -1100,6 +1102,7 @@ export function mountApp(root, host, engine) {
     if (d.stockT !== undefined) { if (S.stockT > 0) S.job.stock.thickness = S.stockT; return changed(); }
     if (d.material) { S.job.inlay[S.job.inlayPart].material = d.material; syncMaterial(); return changed(); }
     if (d.part) return d.part === S.job.inlayPart ? undefined : setPart(d.part);
+    if (d.inlayCutout) { S.job.inlay.cutout = d.inlayCutout; return changed(); }
     if (d.inlayAngle) { S.job.inlay.angle = +d.inlayAngle; return changed(); }
     if (d.act === 'save-both') return saveBoth(t);
     if (d.zero) { S.job.zero.xy = d.zero; return changed(); }

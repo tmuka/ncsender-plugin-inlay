@@ -13,7 +13,7 @@
 // Both planners return a plan in plan2d's shape (stock, zero, ops, warnings,
 // job), so toolpaths, G-code, the part model and the preview work as they do.
 import * as C from './clip.js';
-import { feeds, materialKey } from './tools.js';
+import { feeds, materialKey, tabDefaults } from './tools.js';
 import { len } from './units.js';
 import { zeroPoint } from './plan2d.js';
 
@@ -21,7 +21,9 @@ export const INLAY_DEFAULTS = {
   depth: 3,        // mm: the pocket's depth
   gap: 0.2,        // mm: the plug's face sits this far above the pocket floor
   extra: 1,        // mm: the plug stands proud of the surface by about this (sanded off)
-  pad: 6,          // mm: the male's cleared background reaches this far past the shapes
+  pad: 6,          // mm: the male's cleared floor reaches this far past the plug: the lip of backing round it
+  cutout: 'off',   // the male: 'off' (the lip stays in the board), 'free' (cut out through the lip) or 'tabs' (held by tabs)
+  tabs: 4,         // tabs when cut out with tabs
   margin: 5,       // mm: stock past the cut area
   angle: 60,       // the V angle preferred (the bit nearest it is used)
   female: { thickness: 6, material: 'hardwood' },
@@ -160,6 +162,30 @@ export function planInlay(a, tools, job, part, limits = {}) {
     const loops = part === 'female' ? g.F : g.B.map((l) => l.slice().reverse());
     const width = 2 * vDepth * k;
     ops.push({ id: `inlayv@${T - vDepth}`, kind: 'inlayv', label: part === 'female' ? 'V-bit the pocket walls' : 'V-bit the plug walls', tool: vbit, zTop: T, zBottom: T - vDepth, loops, width, detail: `${L(vDepth)} deep · ${L(width)} wide at the top · ${Math.round(vbit.angle)}° bit` });
+  }
+
+  // 3. The male: cut the plug and its lip out of the board (last: it frees the piece). The lip is the
+  // floor left round the plug's foot, `pad` wide; the cut goes round it, through the stock.
+  if (part === 'male' && inlay.cutout !== 'off' && vbit && g.F.length && ops.length) {
+    const outer = C.regions(g.B).map((r) => r[0]);
+    const footprint = C.cleanLoops(C.union(C.offset(outer, inlay.pad)), TINY);
+    const through = job.throughDepth ?? 0.3;
+    const reachNeeded = T + through;
+    const maxD = material === 'aluminum' ? 8 : 12.8;
+    const flats = tools.filter((t) => t.kind === 'flat' && t.diameter <= maxD && fluteOk(t, reachNeeded)).sort((x, y) => y.diameter - x.diameter);
+    // The bit that cleared the floor if it reaches through, else the one nearest 1/4"
+    const cleared = ops[0].tool;
+    const tool = flats.find((t) => t.id === cleared.id) || flats.slice().sort((x, y) => Math.abs(x.diameter - 6.35) - Math.abs(y.diameter - 6.35))[0];
+    if (!tool) warnings.push({ kind: 'notool', text: `No end mill in your Tool Library is long enough to cut the plug out (${L(reachNeeded)}).` });
+    else {
+      const tabbed = inlay.cutout === 'tabs';
+      ops.push({ id: `cutout@${-through}`, kind: 'cutout', label: 'Cut the plug out', tool, zTop: T, zBottom: -through, region: footprint, tabs: tabbed, detail: `through${tabbed ? ` \u00b7 ${inlay.tabs} tabs` : ''} \u00b7 a ${L(inlay.pad)} lip round the plug` });
+      // Tabs hold in the lip: the floor's backing is T - dm thick, so no taller than that
+      const backing = T - dm;
+      pJob.tabs = { enabled: tabbed, count: Math.max(1, Math.round(inlay.tabs)), ...tabDefaults(material) };
+      pJob.tabs.height = Math.max(0.4, Math.min(pJob.tabs.height, backing * 0.6));
+      if (backing < 1) warnings.push({ kind: 'thin', text: `Only ${L(backing)} of backing is left under the lip: thicker wood, or a shallower cut, so the lip holds.` });
+    }
   }
 
   for (const op of ops) {
