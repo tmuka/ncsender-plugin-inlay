@@ -419,19 +419,22 @@ export function mountApp(root, host, engine) {
     if (body2 && bodyTop) body2.scrollTop = bodyTop;
   }
 
+  // The green button while it is working: a spinner and what for, with the seconds so far
+  const working = (label) => `<span class="ncc-spin" aria-hidden="true"></span>${esc(label)}<span class="ncc-elapsed" data-elapsed></span>`;
+
   function footer() {
     const back = `<button class="ncc-back" type="button" data-go="${S.step - 1}" ${S.step > 1 ? '' : 'disabled'}>Back</button>`;
     if (S.step === 1) {
       const why = !S.a ? '' : !(S.job?.stock.thickness > 0) ? 'Give the stock’s thickness first.' : S.plan && !S.plan.ops.length ? 'Nothing is set to be cut.' : '';
-      return `${back}${why ? `<span class="ncc-foot-note">${why}</span>` : ''}<button class="ncc-next" type="button" data-go="2" ${S.plan && S.plan.ops.length && !S.loading && !S.planning ? '' : 'disabled'}>Next: Stock ${ICONS.next}</button>`;
+      return `${back}${why ? `<span class="ncc-foot-note">${why}</span>` : ''}<button class="ncc-next ${S.loading || S.planning ? 'busy' : ''}" type="button" data-go="2" ${S.plan && S.plan.ops.length && !S.loading && !S.planning ? '' : 'disabled'}>${S.loading || S.planning ? working(S.loading ? 'Reading…' : 'Planning…') : `Next: Stock ${ICONS.next}`}</button>`;
     }
     if (S.step === 2) return `${back}<button class="ncc-next" type="button" data-go="3">Next: Operations ${ICONS.next}</button>`;
     if (S.step === 3) {
       const any = S.plan && S.plan.ops.some((o) => o.enabled);
-      return `${back}<button class="ncc-next" type="button" data-go="4" ${any && !S.planning ? '' : 'disabled'}>Make toolpaths ${ICONS.next}</button>`;
+      return `${back}<button class="ncc-next ${S.planning ? 'busy' : ''}" type="button" data-go="4" ${any && !S.planning ? '' : 'disabled'}>${S.planning ? working('Planning…') : `Make toolpaths ${ICONS.next}`}</button>`;
     }
     const bad = S.simChecks && !S.simChecks.ok;
-    return `${back}${bad ? '<span class="ncc-foot-note ncc-bad">Fix the problems above before loading.</span>' : ''}<button class="ncc-next" type="button" data-act="load" ${S.result && S.simChecks && !bad ? '' : 'disabled'}>${ICONS.load}Load into ncSender</button>`;
+    return `${back}${bad ? '<span class="ncc-foot-note ncc-bad">Fix the problems above before loading.</span>' : ''}<button class="ncc-next ${!S.result || !S.simChecks ? 'busy' : ''}" type="button" data-act="load" ${S.result && S.simChecks && !bad ? '' : 'disabled'}>${!S.result ? working('Making toolpaths…') : !S.simChecks ? working('Checking…') : `${ICONS.load}Load into ncSender`}</button>`;
   }
 
   // ---------- step 1 ----------
