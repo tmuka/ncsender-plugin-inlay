@@ -1,4 +1,4 @@
-# ncInlay
+# Inlays
 
 V-bit inlays inside ncSender: one drawing, two programs.
 

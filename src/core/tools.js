@@ -6,7 +6,7 @@ import { startingFeeds, MATERIALS as FEED_MATERIALS } from 'ncsender-feeds';
 // Change a material there, not here.
 export const MATERIALS = FEED_MATERIALS;
 
-// A material ncInlay no longer lists, as one it does: Plastic split into
+// A material Inlays no longer lists, as one it does: Plastic split into
 // HDPE, Acrylic and Polycarbonate.
 const RENAMED = { plastic: 'acrylic' };
 export const materialKey = (m) => RENAMED[m] || (MATERIALS[m] ? m : 'mdf');
@@ -96,7 +96,7 @@ export function normalizeTools(list) {
 // would count), else ''. A narrow hole's entry needs it: chips pack under
 // these. QuickCut's bitCutKind, plus "Down Spiral" and "Downshear" in a
 // name (an up/down spiral is a compression bit: the same answer). The type
-// counts only for a type ncInlay cuts with (toolKind 'flat').
+// counts only for a type Inlays cuts with (toolKind 'flat').
 export function bitCut(t) {
   const type = String(t.type || ''), name = String(t.name || '');
   if (/^compression$/i.test(type) || /\bcompression\b/i.test(name)) return 'compression';

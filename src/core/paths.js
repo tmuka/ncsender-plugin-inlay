@@ -598,7 +598,7 @@ function cutout(path, footprint, r, fd, zTop, zBottom, job, allowance) {
   }
 }
 
-// Inside a closed line (ncInlay): the tool's edge on the line from inside,
+// Inside a closed line (Inlays): the tool's edge on the line from inside,
 // counter-clockwise (climb on an inside wall), each loop on its own; tabs
 // (when `tabs`) keep the piece from dropping into the cutter.
 function insideProfile(path, loops, r, fd, zTop, zBottom, job, allowance, tabs) {
@@ -633,7 +633,7 @@ function insideProfile(path, loops, r, fd, zTop, zBottom, job, allowance, tabs) 
   }
 }
 
-// On the line (ncInlay): the tool's centre follows each line, a groove as
+// On the line (Inlays): the tool's centre follows each line, a groove as
 // wide as the tool. Closed lines ramp in and lap; open ones go back and
 // forth, one step-down each way.
 function onLine(path, lines, fd, zTop, zBottom) {

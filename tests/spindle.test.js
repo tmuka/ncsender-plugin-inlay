@@ -73,7 +73,7 @@ test('askSpindles: sends a quiet $SPINDLESH and gathers the reply', async () => 
   assert.deepEqual(await N.askSpindles({ win, send, wait: 1000, settle: 30 }), SPINDLESH);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].command, '$SPINDLESH');
-  assert.equal(sent[0].meta.sourceId, 'ncInlay');
+  assert.equal(sent[0].meta.sourceId, 'Inlays');
   assert.equal(sent[0].meta.quiet.terminalResponse, true);
   // No answer (older ncSender, Grbl): [] after the wait; no window: [] at once
   const t = Date.now();

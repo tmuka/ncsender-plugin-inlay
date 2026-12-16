@@ -1,4 +1,4 @@
-// ncInlay's planner: 2D artwork (shapes from the DXF, SVG and PDF readers:
+// Inlays' planner: 2D artwork (shapes from the DXF, SVG and PDF readers:
 // mm polylines, Y up) and the user's choice for each shape become ncCAM
 // operations, which paths.js turns into toolpaths.
 //

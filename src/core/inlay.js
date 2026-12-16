@@ -1,4 +1,4 @@
-// ncInlay's planner: one drawing, two parts that fit. The female (a pocket in
+// Inlays' planner: one drawing, two parts that fit. The female (a pocket in
 // the dark wood) and the male (a raised plug in the light wood, cut mirrored
 // so it reads right when turned over). V-bit only: both walls are the same
 // cone, so the plug seats in the pocket. The geometry is in docs/PLAN.md.
