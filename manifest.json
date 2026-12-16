@@ -1,0 +1,28 @@
+{
+  "id": "com.tmuka.ncinlay",
+  "name": "ncInlay",
+  "version": "0.0.1",
+  "minAppVersion": "2.0.88",
+  "configUi": "config.html",
+  "author": "tmuka",
+  "description": "Cuts inlays from a 2D drawing: a V-bit pocket (female) for the dark wood and the matching raised plug (male, mirrored) for the light wood. Two programs from one drawing, each with its own stock. Prototype.",
+  "category": "gcode-generator",
+  "repository": "https://github.com/tmuka/ncsender-plugin-ncinlay",
+  "icon": "logo.png",
+  "platforms": {
+    "v2": "2.0.88",
+    "pro-v2": "2.0.149"
+  },
+  "events": [],
+  "permissions": [
+    "gcode.modify"
+  ],
+  "toolMenu": [
+    {
+      "id": "open-config",
+      "label": "ncInlay",
+      "icon": "logo.png",
+      "clientOnly": true
+    }
+  ]
+}

@@ -1,0 +1,169 @@
+// ncInlay's planner: one drawing, two parts that fit. The female (a pocket in
+// the dark wood) and the male (a raised plug in the light wood, cut mirrored
+// so it reads right when turned over). V-bit only: both walls are the same
+// cone, so the plug seats in the pocket. The geometry is in docs/PLAN.md.
+//
+//   S   the drawing's region (even-odd: a shape inside a shape is a hole)
+//   k   tan(half the V angle): the wall's run per depth
+//   F   the pocket's floor, S inset by d*k (what the flat end mill clears)
+//   P   the plug's face, F outset by g*k (it sits g above the pocket floor)
+//   B   the plug's wall at the pocket's top edge, F outset by d*k (about S): the
+//       sloped wall ends there and a vertical foot, e tall, goes on to the cleared floor
+//
+// Both planners return a plan in plan2d's shape (stock, zero, ops, warnings,
+// job), so toolpaths, G-code, the part model and the preview work as they do.
+import * as C from './clip.js';
+import { feeds, materialKey } from './tools.js';
+import { len } from './units.js';
+import { zeroPoint } from './plan2d.js';
+
+export const INLAY_DEFAULTS = {
+  depth: 3,        // mm: the pocket's depth
+  gap: 0.2,        // mm: the plug's face sits this far above the pocket floor
+  extra: 1,        // mm: the plug stands proud of the surface by about this (sanded off)
+  pad: 6,          // mm: the male's cleared background reaches this far past the shapes
+  margin: 5,       // mm: stock past the cut area
+  angle: 60,       // the V angle preferred (the bit nearest it is used)
+  female: { thickness: 6, material: 'hardwood' },
+  male: { thickness: 6, material: 'hardwood' },
+};
+
+const TINY = 0.01; // mm²
+const half = (t) => (t.angle * Math.PI) / 360;
+const fluteOk = (tool, depth) => !tool.fluteLength || tool.fluteLength + 1e-6 >= depth;
+
+// The inlay's settings with the defaults filled in
+export function inlayOf(job) {
+  const i = job.inlay || {};
+  return {
+    ...INLAY_DEFAULTS, ...i,
+    female: { ...INLAY_DEFAULTS.female, ...i.female },
+    male: { ...INLAY_DEFAULTS.male, ...i.male },
+  };
+}
+
+// The drawing as one region: closed shapes, nested even-odd. mirror: left to
+// right within the drawing's width (the male).
+export function inlayRegion(a, mirror = false) {
+  const W = a.size[0];
+  const loops = a.loops.filter(Boolean).map((l) => (mirror ? l.map(([x, y]) => [W - x, y]).reverse() : l));
+  return C.cleanLoops(C.unionEvenOdd(loops), TINY);
+}
+
+// The outlines of both parts, in the part's own coordinates.
+// k: the wall's run per depth. Returns S, F (the pocket floor), P (the
+// plug's face), B (the plug's foot) and dm (the plug's height).
+export function inlayShapes(S, { depth: d, gap: g, extra: e }, k) {
+  const F = C.cleanLoops(C.offset(S, -d * k), TINY);
+  const P = F.length ? C.cleanLoops(C.offset(F, g * k), TINY) : [];
+  const db = d - g;      // the plug's sloped wall: as tall as the pocket's, less the gap
+  const dm = db + e;     // the whole cut: the wall, then the vertical foot
+  // The V-bit's cone at the plug's face must be no wider than the face's own
+  // corners (db*k): a cone cut to dm would leave the counters' corners tight
+  const B = F.length ? C.cleanLoops(C.offset(F, d * k), TINY) : [];
+  return { S, F, P, B, db, dm };
+}
+
+// The V-bit: one for both parts (they must cut the same angle). Nearest the
+// preferred angle among those that reach the deepest cut and are wide enough
+// for it, then the smallest. job.inlay.vbit: a tool id to use.
+export function inlayVBit(tools, inlay) {
+  const need = inlay.depth; // the pocket's wall is the deepest V-bit cut
+  const vbits = tools.filter((t) => (t.kind === 'vbit' || t.kind === 'chamfer') && t.angle > 0 && t.angle < 180);
+  const fits = (t) => t.diameter / 2 >= need * Math.tan(half(t)) - 1e-6 && fluteOk(t, need);
+  const ok = vbits.filter(fits);
+  const asked = ok.find((t) => t.id === inlay.vbit);
+  const tool = asked || ok.sort((x, y) => Math.abs(x.angle - inlay.angle) - Math.abs(y.angle - inlay.angle) || x.diameter - y.diameter)[0] || null;
+  return { tool, vbits, need };
+}
+
+// A flat end mill to clear a region to a depth: the largest one that leaves
+// no corner behind (a round bit leaves a fillet in a sharp corner: area
+// (1 - pi/4) r^2 a corner), or small enough for the fillet to be little
+// (r under 0.85 mm: it stands 0.35 mm into the gap at most). Failing that,
+// the smallest bit, and the plan warns: the plug binds in those corners.
+const FILLET_OK = 0.85; // mm: the end mill's radius a corner may be left with
+const LEFT_OK = 0.02;   // mm2: area an end mill may leave and count as clearing it all
+function flatFor(tools, region, depth, material) {
+  const maxD = material === 'aluminum' ? 8 : 12.8;
+  const flats = tools.filter((t) => t.kind === 'flat').sort((x, y) => y.diameter - x.diameter);
+  const ok = flats.filter((t) => t.diameter <= maxD && fluteOk(t, depth) && C.offset(region, -t.diameter / 2).length);
+  if (!ok.length) return { tool: null, clean: false };
+  const left = (t) => C.area(region) - C.area(C.offset(C.offset(region, -t.diameter / 2), t.diameter / 2));
+  const clean = (t) => left(t) <= LEFT_OK || t.diameter / 2 <= FILLET_OK;
+  const pick = ok.find(clean);
+  return pick ? { tool: pick, clean: true } : { tool: ok[ok.length - 1], clean: false };
+}
+
+const bbox = (loops) => C.bounds(loops);
+
+// part: 'female' | 'male'. a: analyze2d of the drawing as sized.
+export function planInlay(a, tools, job, part, limits = {}) {
+  const inlay = inlayOf(job);
+  const mine = inlay[part];
+  const material = materialKey(mine.material);
+  const L = (v) => len(v, job.units);
+  const warnings = [];
+  const ops = [];
+  const T = mine.thickness;
+  const finish = job.finish || 'balanced';
+  const pJob = { ...job, material, finish, zero: job.zero || { xy: 'front-left', z: 'top' }, inlay: { ...inlay, part } };
+
+  const { tool: vbit, vbits, need } = inlayVBit(tools, inlay);
+  const k = vbit ? Math.tan(half(vbit)) : Math.tan(Math.PI / 6);
+  const S = inlayRegion(a, part === 'male');
+  const open = a.shapes.length - a.loops.filter(Boolean).length;
+  if (open) warnings.push({ kind: 'open', text: `${open} open line${open > 1 ? 's' : ''} in the drawing: an inlay needs closed shapes, so they are left out.` });
+  if (!vbit) warnings.push({ kind: 'notool', text: vbits.length ? `No V-bit in your Tool Library reaches ${L(need)} deep and is wide enough for it.` : 'An inlay needs a V-bit in your Tool Library.' });
+  if (!S.length) warnings.push({ kind: 'empty', text: 'The drawing has no closed shapes to inlay.' });
+
+  const g = inlayShapes(S, inlay, k);
+  const d = inlay.depth, dm = g.dm;
+  const dropped = C.area(S) - C.area(C.offset(g.F, d * k));
+  const droppedPct = (100 * dropped) / Math.max(C.area(S), TINY);
+  if (S.length && vbit && !g.F.length) warnings.push({ kind: 'thin', text: `Every shape is narrower than ${L(2 * d * k)}: nothing is left at ${L(d)} deep with this bit. Use a shallower depth or a sharper bit.` });
+  else if (droppedPct > 3) warnings.push({ kind: 'thin', text: `Parts of the drawing narrower than ${L(2 * d * k)} (${Math.round(droppedPct)} % of its area) are not cut: a V-bit ${L(d)} deep needs room. Use a shallower depth or a sharper bit to keep them.` });
+
+  // The cut area and the stock round it
+  const flatRegion = part === 'female' ? g.F : (() => {
+    const outer = C.regions(g.B).map((r) => r[0]);
+    return C.cleanLoops(C.difference(C.offset(outer, inlay.pad), g.B), TINY);
+  })();
+  const reach = part === 'female' ? g.S : C.offset(C.regions(g.B).map((r) => r[0]), inlay.pad);
+  const b = reach.length ? bbox(reach) : { minX: 0, minY: 0, maxX: a.size[0], maxY: a.size[1] };
+  const m = inlay.margin;
+  const stock = { minX: b.minX - m, minY: b.minY - m, maxX: b.maxX + m, maxY: b.maxY + m, bottom: 0, top: T, thickness: T };
+  stock.width = stock.maxX - stock.minX; stock.depth = stock.maxY - stock.minY;
+
+  const depth = part === 'female' ? d : dm; // how deep the end mill goes
+  if (T <= depth) warnings.push({ kind: 'thin', text: `The ${part}'s stock (${L(T)}) is no thicker than its cut (${L(depth)}).` });
+  else if (part === 'male' && T - depth < 1.5) warnings.push({ kind: 'thin', text: `The male's stock leaves only ${L(T - depth)} behind the plug: use thicker wood so it holds.` });
+
+  if (vbit && g.F.length) {
+    // 1. the flat end mill clears the floor (female) or the background (male)
+    const flat = flatFor(tools, flatRegion, depth, material);
+    if (flat.tool) {
+      if (!flat.clean) warnings.push({ kind: 'corners', text: `${flat.tool.name} leaves the tightest corners rounded: the ${part === 'female' ? 'plug' : 'pocket'} may bind there. A smaller end mill clears them.` });
+      ops.push({ id: `pocket@${T - depth}`, kind: 'pocket', label: part === 'female' ? 'Clear the pocket floor' : 'Clear round the plug', tool: flat.tool, zTop: T, zBottom: T - depth, region: flatRegion, detail: `${L(depth)} deep` });
+    } else warnings.push({ kind: 'notool', text: 'No end mill in your Tool Library fits the area to clear.' });
+    // 2. the V-bit makes the sloped wall: tip at the bottom, on the outline
+    // of the floor (female) or of the plug's foot (male, outside it)
+    // The male's wall is as tall as the pocket's less the gap; the end mill
+    // took the background deeper, so below the wall the plug's foot is straight
+    const vDepth = part === 'female' ? d : g.db;
+    const loops = part === 'female' ? g.F : g.B.map((l) => l.slice().reverse());
+    const width = 2 * vDepth * k;
+    ops.push({ id: `inlayv@${T - vDepth}`, kind: 'inlayv', label: part === 'female' ? 'V-bit the pocket walls' : 'V-bit the plug walls', tool: vbit, zTop: T, zBottom: T - vDepth, loops, width, detail: `${L(vDepth)} deep · ${L(width)} wide at the top · ${Math.round(vbit.angle)}° bit` });
+  }
+
+  for (const op of ops) {
+    const over = job.toolOverride?.[op.id];
+    if (over) { const t = tools.find((x) => x.id === over); if (t) op.tool = t; }
+    op.enabled = !job.disabled?.[op.id];
+    op.feeds = feeds(op.kind === 'inlayv' ? { ...op.tool, diameter: Math.min(op.tool.diameter, op.width) } : op.tool, material, finish, limits);
+  }
+
+  const analysis = { top: T, size: [stock.width, stock.depth, T] };
+  return { analysis, stock, zero: zeroPoint(stock, pJob.zero), ops, warnings, job: pJob, limits, inlay: { part, k, d, db: g.db, dm, vbit: vbit?.id ?? null, shapes: g } };
+}
+

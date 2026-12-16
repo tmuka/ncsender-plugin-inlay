@@ -1,0 +1,109 @@
+# ncInlay: plan
+
+One drawing in, two programs out: a **female** pocket for the dark wood and a **male** plug (mirrored) for the
+light wood. Each part has its own stock, material, zero and tools, so each is its own program.
+
+Started 2026-12-16 from ncCut2D (tmuka/ncsender-plugin-nccut2d, itself from ncCAM and ncLaser; GPL-3.0). The
+idea and the photos are the user's: letters "EL" in walnut with maple plugs, V-bit, sloped walls, flat floor.
+
+## What an inlay is
+
+A V-bit inlay relies on the V-bit cutting the same sloped wall on both parts. The female wall slopes inward
+going down; the male wall slopes outward going down; seat the plug and the walls touch.
+
+```
+ female (dark wood), cut from the top        male (light wood), cut from the top, mirrored
+
+ surface ───┐                  ┌─── surface    plug face ┌──────┐
+             \                /                          /        \      (face is the cut surface;
+              \              /                          /          \      it goes into the pocket)
+ floor ────────└────────────┘                  floor ──┘            └──  (background cleared to dm)
+```
+
+Glue the plug in face down, let it dry, then plane or sand the backing off: the plug is flush and the
+walls close up.
+
+## Geometry
+
+Let S be the drawing's region (closed shapes, nested even-odd: a shape inside a shape is a hole), the V-bit's
+half angle α, and k = tan α. A 90° bit has k = 1; a 60° bit has k = 0.577. Wall run per depth is k.
+
+Settings (the dialog's "Inlay" card):
+
+| name | meaning | default |
+| --- | --- | --- |
+| d | pocket depth (female floor) | 3 mm |
+| g | glue gap: the plug's face sits this far above the pocket floor | 0.2 mm |
+| e | extra plug height: the plug stands proud of the surface by about this, sanded off later | 1 mm |
+| pad | how far the male's cleared background reaches past the shapes | 6 mm |
+
+**Female** (stock thickness Tf, zero on top):
+
+1. F = S inset by d·k. Flat end mill clears F to depth d (a pocket, the walls at F).
+2. V-bit, tip at depth d, follows F's outline. Its cone at the top surface reaches S: it cuts the wedge
+   between F's vertical wall and the sloped wall. One pass; the end mill took the bulk.
+
+**Male** (stock thickness Tm; the drawing mirrored left-right, so it reads right when the plug is turned over):
+
+1. P = S inset by (d − g)·k. This is the plug's face outline (a little larger than F: it sits g above the floor).
+2. dm = d − g + e: the depth of the cut, which is the plug's height.
+3. B = P outset by dm·k. This is the plug's outline at the bottom of the cut.
+4. Flat end mill clears the halo, (B outset by pad) minus B, to depth dm. The walls at B.
+5. V-bit, tip at depth dm, follows B's outline (outside, as an outside cut). Its cone at the top surface reaches P.
+
+Why it fits: the pocket's outline at depth z is S inset by z·k; the plug's outline at height h above its face
+is P outset by h·k. Seat the plug with its face at depth d − g: the pocket's outline there is S inset by (d − g)·k = P,
+the same as the plug's at its face, and the walls stay the same distance apart all the way up. So the plug touches
+at every height, and sits g above the floor.
+
+Checks: d·k ≤ the V-bit's radius, and d (and dm) ≤ its flute length, else the bit can't make the wall.
+Tm − dm should be at least about 1.5 mm, or the plug's backing is too thin.
+
+Corners: a V-bit following the offset outline cuts sharp corners where the drawing has them (its cone sweeps an
+arc round a convex corner of the path). The end mill leaves rounded corners at the *floor* edge of the pocket
+only where F is tighter than its radius; the V-bit pass reaches those.
+
+## What is reused from ncCut2D
+
+Readers (DXF, SVG, PDF, AI), geometry (Clipper offsets), the pocket and finishing-wall toolpaths, V-bit tool
+data (angle, flute length) from the Tool Library, feeds by material, the simulation and 3D preview, G-code,
+the wizard, remembered drawings, Save to File Manager.
+
+## What is new
+
+- `src/core/inlay.js`: `planInlay(a, tools, job, part)` for `'female'` and `'male'`: the plan, in the same shape as
+  `plan2d`'s, so toolpaths, G-code, the part model and the preview work unchanged.
+- `inlayv` operation in `paths.js`: a V-bit along a loop at one depth, ramping in along the wall, one pass.
+- Two parts in the dialog: step 1 holds the Inlay card (depth, gap, extra, pad, each part's thickness and material);
+  Preview & Load has a Female | Male switch, and Load can load either or save both.
+
+## Output files
+
+Two programs: `<name> - female.nc` and `<name> - male.nc`. With Save to File Manager on, both go to
+File Manager › ncInlay. Re-opening: either program carries the drawing and the settings in a comment block
+(compressed), so opening one brings back the pair. Not built yet: first check how QuickCut stores its re-openable
+files and do it the same way. (The same block would let ncCut2D reopen a drawing on the Pi: the tabled idea there.)
+
+## Prototype scope (V-bit only)
+
+Done in the first pass: planner, the V-bit pass, tests that simulate both parts and check the plug fits the pocket,
+G-code for both, and the dialog switch. Left out on purpose:
+
+- **Straight bit inlays** (no taper): the female is a pocket; the plug needs its outside corners rounded to the
+  pocket's corner radius, and a clearance. Next.
+- **Cutting the plug block out** (outline with tabs). Today the male is the raised plug in a cleared halo.
+- **Assembled preview** (the plug in the pocket).
+- **Several colours / layers** to different woods (one drawing, three woods).
+- **Pruning ncCut2D's other cuts** (outside, inside, chamfer, tabs): the prototype carries them; delete once
+  the dialog is settled.
+- A gentler entry for the V-bit than a straight plunge on the wall's line (ramp along it).
+
+## Open questions
+
+- Default glue gap and extra height: 0.2 mm and 1 mm are guesses; the user's hand-cut example decides.
+- Which V-bit angle the user wants by default: 60° (steeper, tighter fit, deeper) or 90°.
+- Whether the plug's face should be inset slightly more (a tolerance) for tight pockets.
+
+## Status
+
+See the notes at the end of the repo's `.claude/CLAUDE.md` (local).
