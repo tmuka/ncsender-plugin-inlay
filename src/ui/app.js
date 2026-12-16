@@ -147,6 +147,8 @@ export function mountApp(root, host, engine) {
     const idle = ms?.connected && ms?.status === 'Idle' && (!state?.senderStatus || state.senderStatus === 'idle');
     const spindles = grblHal && idle ? N.parseSpindles(await N.askSpindles({ base: host.base })) : [];
     S.limits = { ...N.spindleRange(fs, spindles), maxFeed: Math.min(val('110') || Infinity, val('111') || Infinity, Infinity), maxPlunge: val('112') || undefined };
+    // A tool changer plugin keeps the tools (Settings > Tool Changer): tool changes are cheap, so two end mills pay
+    S.limits.atc = !!String(settings?.tool?.source || '').trim();
     if (!Number.isFinite(S.limits.maxFeed)) delete S.limits.maxFeed;
     // X/Y acceleration (mm/s2): how fast it can go round a narrow hole
     const accel = Math.min(val('120') || Infinity, val('121') || Infinity);
@@ -612,6 +614,8 @@ export function mountApp(root, host, engine) {
           <div class="ncc-seg" role="group" aria-label="Cut the plug out">${[['off', 'No'], ['free', 'Cut out'], ['tabs', 'With tabs']].map(([v, l]) => `<button type="button" class="${i.cutout === v ? 'sel' : ''}" data-inlay-cutout="${v}">${l}</button>`).join('')}</div></div>
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">V-bit angle</div><div class="ncc-row-sub">${vbitNote()}</div></div>
           <div class="ncc-seg" role="group" aria-label="V-bit angle">${[30, 60, 90].map((v) => `<button type="button" class="${i.angle === v ? 'sel' : ''}" data-inlay-angle="${v}">${v}\u00b0</button>`).join('')}</div></div>
+        <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Two end mills</div><div class="ncc-row-sub">${twoBitsNote(i.twoBits || 'auto')}</div></div>
+          <div class="ncc-seg" role="group" aria-label="Two end mills">${[['auto', 'Auto'], ['on', 'Yes'], ['off', 'No']].map(([v, l]) => `<button type="button" class="${(i.twoBits || 'auto') === v ? 'sel' : ''}" data-inlay-twobits="${v}">${l}</button>`).join('')}</div></div>
       </div>
       <div class="ncc-card">
         <div class="ncc-label">The two boards</div>
@@ -638,6 +642,15 @@ export function mountApp(root, host, engine) {
         ${unitless && pct === 100 && Math.max(raw.w, raw.h) < 50 ? `<div class="ncc-hint">${ICONS.info}<span>Only ${n(Math.max(raw.w, raw.h))} across and the file has no unit: it may be in inches. <button type="button" class="ncc-link" data-scale="inch">Make it inches (× 25.4)</button></span></div>` : ''}
         ${S.info?.notes ? `<div class="ncc-hint">${ICONS.info}<span>${esc(S.info.notes)}</span></div>` : ''}
       </div>`;
+  }
+
+  // What the Two end mills switch does here
+  function twoBitsNote(v) {
+    const atc = !!S.limits?.atc;
+    const what = 'A big end mill for the bulk, then the small one for what it leaves, when that saves a fifth of the time and 30 s.';
+    if (v === 'on') return `${what} Always${atc ? '' : ': you change the bit by hand'}.`;
+    if (v === 'off') return 'One end mill clears each area.';
+    return `${what} ${atc ? 'On: your tool changer makes the change.' : 'Off: no tool changer here (Yes to use it anyway).'}`;
   }
 
   function planHints() {
@@ -1182,6 +1195,7 @@ export function mountApp(root, host, engine) {
     if (d.material) { S.job.inlay[boardOf(S.job.inlayPart)].material = d.material; syncMaterial(); return changed(); }
     if (d.part) return d.part === S.job.inlayPart ? undefined : setPart(d.part);
     if (d.inlayCutout) { S.job.inlay.cutout = d.inlayCutout; return changed(); }
+    if (d.inlayTwobits) { S.job.inlay.twoBits = d.inlayTwobits; return changed(); }
     if (d.inlayAngle) { S.job.inlay.angle = +d.inlayAngle; delete S.job.toolOverride.vbit; return changed(); } // a new angle asked for: the bit picked before no longer stands
     if (d.act === 'save-both') return saveBoth(t);
     if (d.act === 'vbit-auto') { delete S.job.toolOverride.vbit; return changed(); }

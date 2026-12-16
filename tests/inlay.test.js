@@ -410,3 +410,29 @@ test('inlay: the plug\'s waste (the cleared floor and the cut-out) is cut with F
   assert.ok(rough.clear < balanced.clear, `clear ${rough.clear} vs ${balanced.clear}`);
   assert.ok(rough.cutout < balanced.cutout, `cut-out ${rough.cutout} vs ${balanced.cutout}`);
 });
+
+test('inlay: two end mills: a big one for the bulk and the small one for what it leaves, on with a tool changer (auto), and the plug still seats', () => {
+  // A big pocket with a narrow spur only the 1/8" bit enters: alone it clears the whole floor slowly
+  const a = analyse([lwpoly('A', [[0, 0], [70, 0], [70, 50], [40, 50], [40, 90], [32, 90], [32, 50], [0, 50]], true)]);
+  const plan = (twoBits, limits = {}) => N.planInlay(a, tools, jobOf(a, { twoBits }), 'pocket', limits);
+  const roles = (p) => p.ops.map((o) => `${o.role}:${o.tool.name}`);
+  // Auto: on only with a tool changer
+  assert.deepEqual(roles(plan('auto')).slice(0, 2), ['clear:1/8" Flat End Mill', 'vbit:60° V-bit']);
+  const atc = plan('auto', { atc: true });
+  assert.deepEqual(roles(atc).slice(0, 3), ['clear:1/4" Flat End Mill', 'cleanup:1/8" Flat End Mill', 'vbit:60° V-bit']);
+  assert.deepEqual(roles(plan('on')), roles(atc), 'Yes: without a tool changer too');
+  assert.equal(roles(plan('off', { atc: true }))[0], 'clear:1/8" Flat End Mill', 'No: one end mill even with one');
+  // The small bit clears only near what the big one leaves (the spur), and it is faster with the change
+  const cleanup = atc.ops.find((o) => o.role === 'cleanup');
+  assert.ok(N.clip.area(cleanup.region) < N.clip.area(atc.ops[0].region) * 0.3, 'the small bit works the spur, not the floor');
+  const secs = (p) => N.runTime(N.toolpaths(p));
+  assert.ok(secs(atc) < secs(plan('off')) * 0.8, `${secs(atc)} vs ${secs(plan('off'))}`);
+  // Everything the single bit cleared is cleared: the plug seats
+  const r = fit(a, 0.1, jobOf(a, { twoBits: 'on' }));
+  assert.ok(r.worst <= 0.2, `worst overlap ${r.worst.toFixed(3)} mm`);
+  assert.equal(r.over, 0);
+  // A picked tool for either step is used for that step in every program
+  const t = tools.find((x) => x.name === '1/8" Flat End Mill');
+  const picked = N.planInlay(a, tools, { ...jobOf(a, { twoBits: 'on' }), toolOverride: { clear: t.id } }, 'pocket');
+  assert.equal(picked.ops[0].tool.id, t.id);
+});

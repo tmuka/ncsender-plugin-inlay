@@ -26,6 +26,7 @@ export const INLAY_DEFAULTS = {
   pad: 6,          // mm: the plug's cleared floor reaches this far past the plug: the lip of backing round it
   cutout: 'off',   // the plug: 'off' (the lip stays in the board), 'free' (cut out along its foot) or 'tabs' (held by tabs)
   tabs: 4,         // tabs when cut out with tabs
+  twoBits: 'auto', // a big end mill for the bulk, then the small one for what it leaves: 'auto' (with a tool changer), 'on', 'off'
   margin: 5,       // mm: stock past the cut area
   angle: 60,       // the V angle preferred (the bit nearest it is used)
   pocket: { thickness: 19, material: 'hardwood' }, // a 3/4" board
@@ -259,6 +260,37 @@ export function planInlay(a, tools, job, part, limits = {}) {
   else if (part === 'plug' && T - depth < 1.5) warnings.push({ kind: 'thin', text: `The plug's stock leaves only ${L(T - depth)} behind the plug: use thicker wood so it holds.` });
 
   let flatTool = null;
+  // Two end mills: always, never, or (auto) when a tool changer makes the change cheap
+  const useTwo = inlay.twoBits === 'on' || (inlay.twoBits !== 'off' && !!limits.atc);
+  const mins = (s) => (s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
+  const timeOf = (list) => runTime(toolpaths({ stock, analysis: { top: T, size: [stock.width, stock.depth, T] }, ops: list, job: pJob, limits }), { maxRapid: limits.maxRapid || 5000 });
+  const opFor = (t, region, depth, rough, id) => ({ id, kind: 'pocket', enabled: true, rough, tool: t, zTop: T, zBottom: T - depth, region, feeds: feeds(t, material, rough ? 'fast' : finish, limits) });
+  // The bigger end mill worth adding to `small`, and the area small must clear after it: from a quick figure (volume
+  // over removal rate) first, then the toolpaths for the best (tool change included). Worth it: a fifth and 30 s saved.
+  function twoBits(small, region, depth, rough) {
+    const maxD = material === 'aluminum' ? 8 : 12.8;
+    const area = C.area(region);
+    const rate = (t) => { const f = feeds(t, material, rough ? 'fast' : finish, limits); return f.feed * Math.min(f.stepdown, depth) * Math.min(f.stepover, t.diameter * 0.95); };
+    const restOf = (t) => {
+      const left = C.cleanLoops(C.difference(region, C.offset(C.offset(region, -t.diameter / 2), t.diameter / 2)), 1e-3).filter((l) => C.offset([l], -0.03).length);
+      return left.length ? C.cleanLoops(C.intersection(C.offset(left, small.diameter + 0.5), region), 1e-3) : [];
+    };
+    const single = (area * depth) / rate(small) * 60;
+    let best = null;
+    const seen = new Set();
+    for (const t of tools) {
+      if (!isEndMill(t) || t.diameter < Math.max(small.diameter * 1.5, small.diameter + 1.5) || t.diameter > maxD || !fluteOk(t, depth) || seen.has(t.diameter)) continue;
+      seen.add(t.diameter);
+      if (!C.offset(region, -t.diameter / 2).length) continue;
+      const rest = restOf(t);
+      const s = (area * depth) / rate(t) * 60 + (C.area(rest) * depth) / rate(small) * 60 + 30;
+      if (s < single * 0.8 && (!best || s < best.s)) best = { big: t, region: rest, s };
+    }
+    if (!best) return null;
+    const one = timeOf([opFor(small, region, depth, rough, 'a')]);
+    const both = timeOf([opFor(best.big, region, depth, rough, 'a'), ...(best.region.length ? [opFor(small, best.region, depth, rough, 'b')] : [])]);
+    return both < one * 0.8 && one - both >= 30 ? { big: best.big, region: best.region, saved: one - both } : null;
+  }
   if (vbit && g.F.length) {
     // 1. the flat end mill clears the floor (pocket) or the background (plug)
     const flat = flatFor(tools, flatRegion, depth, material);
@@ -271,9 +303,15 @@ export function planInlay(a, tools, job, part, limits = {}) {
           ? `${flat.tool.name} can't reach ${Math.round(flat.left)} mm\u00b2 of the ${part === 'pocket' ? 'pocket floor' : 'cleared area'}: places narrower than ${L(flat.tool.diameter)} stay uncut, and the ${part === 'pocket' ? 'plug' : 'pocket'} won't seat there. Use a smaller end mill, or a shallower depth.`
           : `${flat.tool.name} leaves the tightest corners rounded: the ${part === 'pocket' ? 'plug' : 'pocket'} may bind there. A smaller end mill clears them.` });
       }
-      ops.push({ id: `pocket@${T - depth}`, role: 'clear', kind: 'pocket', label: part === 'pocket' ? 'Clear the pocket floor' : 'Clear around the plug', tool: flat.tool, zTop: T, zBottom: T - depth, region: flatRegion,
-        // The plug's background is all waste (the cut-out and the Surface program take it off): cut it hard, no finishing pass
-        rough: part === 'plug', detail: `${L(depth)} deep${part === 'plug' ? ' \u00b7 waste: fast, no finishing pass' : ''}` });
+      // The plug's background is all waste (the cut-out and the Surface program take it off): cut it hard, no finishing pass
+      const rough = part === 'plug', how = rough ? ' \u00b7 waste: fast, no finishing pass' : '';
+      const name = part === 'pocket' ? 'Clear the pocket floor' : 'Clear around the plug';
+      const two = useTwo ? twoBits(flat.tool, flatRegion, depth, rough) : null;
+      if (two) {
+        // A big end mill takes the bulk, the small one what it leaves (the V-bit after them, the rest)
+        ops.push({ id: `pocket@${T - depth}`, role: 'clear', kind: 'pocket', label: name, tool: two.big, zTop: T, zBottom: T - depth, region: flatRegion, rough, detail: `${L(depth)} deep \u00b7 the bulk${how}` });
+        ops.push({ id: `cleanup@${T - depth}`, role: 'cleanup', kind: 'pocket', label: `${name}: what the bigger bit leaves`, tool: flat.tool, zTop: T, zBottom: T - depth, region: two.region, rough, detail: `${L(depth)} deep \u00b7 two end mills save about ${mins(two.saved)}${how}` });
+      } else ops.push({ id: `pocket@${T - depth}`, role: 'clear', kind: 'pocket', label: name, tool: flat.tool, zTop: T, zBottom: T - depth, region: flatRegion, rough, detail: `${L(depth)} deep${how}` });
     } else warnings.push({ kind: 'notool', text: 'No end mill in your Tool Library fits the area to clear.' });
     // 2. the V-bit makes the sloped wall: tip at the bottom, on the outline
     // of the floor (pocket) or of the plug's foot (plug, outside it)
@@ -342,11 +380,13 @@ export function planInlay(a, tools, job, part, limits = {}) {
       const laps = 1 + Math.ceil(Math.max(0, w - t.diameter - 1e-6) / Math.min(f.stepover, t.diameter * 0.475));
       return (Math.ceil(dm / f.stepdown - 1e-6) * laps * perim(w)) / f.feed * 60;
     };
-    const now = secs(clear.tool, ring);
+    // (the bit that clears the ring: with two end mills, the small one)
+    const ringBit = ops.find((o) => o.role === 'cleanup')?.tool || clear.tool;
+    const now = secs(ringBit, ring);
     // Quick figures first; the fastest few are checked (that the lip makes the plan pick that bit), best first
     const cands = [];
     for (const t of tools) {
-      if (!isEndMill(t) || t.diameter <= clear.tool.diameter + 0.5 || t.diameter > maxD || !fluteOk(t, dm)) continue;
+      if (!isEndMill(t) || t.diameter <= ringBit.diameter + 0.5 || t.diameter > maxD || !fluteOk(t, dm)) continue;
       const through = inlay.cutout !== 'off' && fluteOk(t, T + (job.throughDepth ?? 0.3));
       const w = Math.ceil(Math.max(MIN_RING, t.diameter + 0.2, through ? t.diameter + 0.5 : cutTool ? cutTool.diameter + 0.5 : 0, inlay.pad) * 2) / 2;
       if (w <= inlay.pad + 1e-6) continue;
@@ -364,7 +404,8 @@ export function planInlay(a, tools, job, part, limits = {}) {
     const min = (s) => (s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
     if (best) {
       best.s = real(best.t, best.w);
-      const was = real(clear.tool, ring);
+      // against what the plan does now: one end mill, or two
+      const was = timeOf(ops.filter((o) => o.role === 'clear' || o.role === 'cleanup').map((o) => opFor(o.tool, o.region, dm, true, o.id)));
       if (!(best.s < was * 0.8 && was - best.s >= 20)) best = null;
       else best.now = was;
     }

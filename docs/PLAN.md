@@ -144,8 +144,12 @@ files and do it the same way. (The same block would let ncCut2D reopen a drawing
 - **Waste is cut hard.** The plug's cleared floor and its cut-out are waste (the Surface program takes them off):
   Fast feeds and steps, no finishing pass. A tip offers a wider lip when that lets a bigger end mill clear around
   the plug at least 20 % and 20 s faster (times from the toolpaths), with a "Use it" button.
-- **Two end mills** (not built). A big bit for the bulk and a small one for what it leaves, before the V-bit, would
-  help with an ATC. ncSender has no "this machine has an ATC" setting we can read yet; to decide.
+- **Two end mills** (2026-12-16, `twoBits`: auto / on / off). A big end mill takes the bulk and the one that would
+  have cleared alone takes what it leaves (the `cleanup` op: the leftover grown by the small bit's width, inside the
+  area), then the V-bit. Picked from a quick figure (volume over removal rate), confirmed with the toolpaths (the tool
+  change counted); used when it saves a fifth and 30 s. Auto is on when ncSender's `settings.tool.source` is set (a
+  tool changer plugin keeps the tools). A big pocket with a narrow spur, 1/4" + 1/8": 519 s to 276 s; the plug seats.
+  The lip tip compares against the plan as it is (one bit or two) and looks at bits bigger than the ring's.
 - **Plugs as separate pieces for AutoFit** (not built): with the cut-out on, each piece could be its own program so
   AutoFit (siganberg's, one program per part) packs them on the plug board. To decide.
 - The plug's lip and optional cut-out (2026-12-16, asked for by the user after trying test.1 on the Pi).
