@@ -13,25 +13,25 @@ const ring = () => analyse([circle('A', 30, 30, 20), circle('A', 30, 30, 7)]);
 // An L, so left and right differ
 const ell = () => analyse([lwpoly('A', [[0, 0], [40, 0], [40, 10], [10, 10], [10, 30], [0, 30]], true)]);
 const jobOf = (a, inlay = {}) => ({ ...N.defaultJob(a, 6), inlay });
-const parts = (a, job = jobOf(a)) => ({ female: N.planInlay(a, tools, job, 'female'), male: N.planInlay(a, tools, job, 'male') });
+const parts = (a, job = jobOf(a)) => ({ pocket: N.planInlay(a, tools, job, 'pocket'), plug: N.planInlay(a, tools, job, 'plug') });
 
 test('inlay: each part is a flat clearing and a V-bit pass, with the same V-bit', () => {
-  const a = ring(), { female, male } = parts(a);
-  assert.deepEqual(female.ops.map((o) => o.kind), ['pocket', 'inlayv']);
-  assert.deepEqual(male.ops.map((o) => o.kind), ['pocket', 'inlayv']);
-  assert.equal(female.ops[1].tool.id, male.ops[1].tool.id, 'both parts cut the same V angle');
-  assert.equal(female.ops[1].tool.kind, 'vbit');
-  assert.equal(female.warnings.length + male.warnings.length, 0);
-  // Female: the floor and the wall both d deep (3 mm)
-  assert.ok(Math.abs(female.ops[0].zBottom - 3) < 1e-9 && Math.abs(female.ops[1].zBottom - 3) < 1e-9);
-  // Male: the wall d - g (2.8), the cleared background d - g + e (3.8)
-  assert.ok(Math.abs(male.ops[1].zBottom - (6 - 2.8)) < 1e-9);
-  assert.ok(Math.abs(male.ops[0].zBottom - (6 - 3.8)) < 1e-9);
+  const a = ring(), { pocket, plug } = parts(a);
+  assert.deepEqual(pocket.ops.map((o) => o.kind), ['pocket', 'inlayv']);
+  assert.deepEqual(plug.ops.map((o) => o.kind), ['pocket', 'inlayv']);
+  assert.equal(pocket.ops[1].tool.id, plug.ops[1].tool.id, 'both parts cut the same V angle');
+  assert.equal(pocket.ops[1].tool.kind, 'vbit');
+  assert.equal(pocket.warnings.length + plug.warnings.length, 0);
+  // Pocket: the floor and the wall both d deep (3 mm)
+  assert.ok(Math.abs(pocket.ops[0].zBottom - 3) < 1e-9 && Math.abs(pocket.ops[1].zBottom - 3) < 1e-9);
+  // Plug: the wall d - g (2.8), the cleared background d - g + e (3.8)
+  assert.ok(Math.abs(plug.ops[1].zBottom - (6 - 2.8)) < 1e-9);
+  assert.ok(Math.abs(plug.ops[0].zBottom - (6 - 3.8)) < 1e-9);
 });
 
 test('inlay: the plan runs through toolpaths and G-code', () => {
   const a = ring();
-  for (const part of ['female', 'male']) {
+  for (const part of ['pocket', 'plug']) {
     const p = N.toolpaths(N.planInlay(a, tools, jobOf(a), part));
     assert.ok(p.ops.every((o) => o.moves.length > 10));
     const gc = N.gcode(p, { name: part });
@@ -40,51 +40,51 @@ test('inlay: the plan runs through toolpaths and G-code', () => {
   }
 });
 
-test('inlay: the male is the drawing mirrored left to right, in its own stock', () => {
-  const a = ell(), { female, male } = parts(a);
-  // The area-weighted middle of the pocket floor and of the male's, in x: mirrored about the drawing's middle (20)
+test('inlay: the plug is the drawing mirrored left to right, in its own stock', () => {
+  const a = ell(), { pocket, plug } = parts(a);
+  // The area-weighted middle of the pocket floor and of the plug's, in x: mirrored about the drawing's middle (20)
   const middle = (loops) => { let ax = 0, aa = 0; for (const l of loops) for (let i = 0; i < l.length; i++) { const [x0, y0] = l[i], [x1, y1] = l[(i + 1) % l.length], c = x0 * y1 - x1 * y0; ax += (x0 + x1) * c; aa += 3 * c; } return ax / aa; };
-  const f = middle(female.inlay.shapes.F), m = middle(male.inlay.shapes.F);
+  const f = middle(pocket.inlay.shapes.F), m = middle(plug.inlay.shapes.F);
   assert.ok(f < 20 && m > 20, `the L leans left (${f.toFixed(1)}), its mirror right (${m.toFixed(1)})`);
   assert.ok(Math.abs(f + m - 40) < 0.1, 'mirrored about the middle of the drawing');
-  // Stock: round the cut area plus the margin; the male's is bigger (the halo)
-  assert.ok(male.stock.width > female.stock.width);
-  assert.ok(Math.abs(female.stock.width - (40 + 2 * 5)) < 1e-6 && Math.abs(female.stock.depth - (30 + 2 * 5)) < 1e-6);
+  // Stock: round the cut area plus the margin; the plug's is bigger (the halo)
+  assert.ok(plug.stock.width > pocket.stock.width);
+  assert.ok(Math.abs(pocket.stock.width - (40 + 2 * 5)) < 1e-6 && Math.abs(pocket.stock.depth - (30 + 2 * 5)) < 1e-6);
 });
 
 test('inlay: settings change the depths; each part has its own stock', () => {
   const a = ring();
-  const job = jobOf(a, { depth: 2, gap: 0.3, extra: 0.5, female: { thickness: 5, material: 'softwood' }, male: { thickness: 12, material: 'hardwood' } });
-  const { female, male } = parts(a, job);
-  assert.equal(female.stock.thickness, 5);
-  assert.equal(male.stock.thickness, 12);
-  assert.equal(female.job.material, 'softwood');
-  assert.equal(male.job.material, 'hardwood');
-  assert.ok(Math.abs(female.ops[1].zBottom - 3) < 1e-9, '5 - 2');
-  assert.ok(Math.abs(male.ops[1].zBottom - (12 - 1.7)) < 1e-9, 'wall d - g');
-  assert.ok(Math.abs(male.ops[0].zBottom - (12 - 2.2)) < 1e-9, 'cleared to d - g + e');
+  const job = jobOf(a, { depth: 2, gap: 0.3, extra: 0.5, pocket: { thickness: 5, material: 'softwood' }, plug: { thickness: 12, material: 'hardwood' } });
+  const { pocket, plug } = parts(a, job);
+  assert.equal(pocket.stock.thickness, 5);
+  assert.equal(plug.stock.thickness, 12);
+  assert.equal(pocket.job.material, 'softwood');
+  assert.equal(plug.job.material, 'hardwood');
+  assert.ok(Math.abs(pocket.ops[1].zBottom - 3) < 1e-9, '5 - 2');
+  assert.ok(Math.abs(plug.ops[1].zBottom - (12 - 1.7)) < 1e-9, 'wall d - g');
+  assert.ok(Math.abs(plug.ops[0].zBottom - (12 - 2.2)) < 1e-9, 'cleared to d - g + e');
 });
 
 test('inlay: warns when there is no V-bit, the bit is too small, or the stock is thin', () => {
   const a = ring();
-  const noV = N.planInlay(a, N.normalizeTools(LIBRARY.filter((t) => t.type !== 'v-bit')), jobOf(a), 'female');
+  const noV = N.planInlay(a, N.normalizeTools(LIBRARY.filter((t) => t.type !== 'v-bit')), jobOf(a), 'pocket');
   assert.ok(noV.warnings.some((w) => w.kind === 'notool' && /V-bit/.test(w.text)));
   assert.equal(noV.ops.length, 0);
   // 60° V-bit, 12.7 mm: reaches d * tan 30° <= 6.35 only to 11 mm
-  const deep = N.planInlay(a, tools, jobOf(a, { depth: 14 }), 'female');
+  const deep = N.planInlay(a, tools, jobOf(a, { depth: 14 }), 'pocket');
   assert.ok(deep.warnings.some((w) => w.kind === 'notool'));
-  const thin = N.planInlay(a, tools, jobOf(a, { male: { thickness: 4.5 } }), 'male');
+  const thin = N.planInlay(a, tools, jobOf(a, { plug: { thickness: 4.5 } }), 'plug');
   assert.ok(thin.warnings.some((w) => /behind the plug/.test(w.text)));
 });
 
 test('inlay: shapes too narrow for the depth are dropped, with a warning; open lines are left out', () => {
   // A 2 mm wide stripe: nothing at 3 mm deep with a 60 bit (needs 3.46)
   const a = analyse([lwpoly('A', [[0, 0], [30, 0], [30, 2], [0, 2]], true)]);
-  const p = N.planInlay(a, tools, jobOf(a), 'female');
+  const p = N.planInlay(a, tools, jobOf(a), 'pocket');
   assert.ok(p.warnings.some((w) => w.kind === 'thin'));
   assert.equal(p.ops.length, 0);
   const b = analyse([circle('A', 20, 20, 15), line('A', 0, 0, 10, 10)]);
-  assert.ok(N.planInlay(b, tools, jobOf(b), 'female').warnings.some((w) => w.kind === 'open'));
+  assert.ok(N.planInlay(b, tools, jobOf(b), 'pocket').warnings.some((w) => w.kind === 'open'));
 });
 
 // The proof: simulate both programs and seat the plug in the pocket. The
@@ -92,14 +92,14 @@ test('inlay: shapes too narrow for the depth are dropped, with a warning; open l
 // overlap the pocket's wood anywhere.
 function fit(a, cell, job = jobOf(a), kit = tools) {
   const run = (part) => { const p = N.toolpaths(N.planInlay(a, kit, job, part)); return { p, hm: N.simulate(p, cell).hm }; };
-  const F = run('female'), M = run('male');
+  const F = run('pocket'), M = run('plug');
   const { d, db } = F.p.inlay, W = a.size[0];
   const at = (hm, x, y) => {
     const i = Math.round((x - hm.x0) / hm.cell), j = Math.round((y - hm.y0) / hm.cell);
     return i < 0 || j < 0 || i >= hm.nx || j >= hm.ny ? null : hm.h[j * hm.nx + i] - hm.top;
   };
   let worst = -Infinity, n = 0, over = 0, gapSum = 0, gapN = 0;
-  // Only round the pocket: the male's block past its halo is trimmed off before gluing
+  // Only round the pocket: the plug's block past its halo is trimmed off before gluing
   const zone = N.clip.offset(F.p.inlay.shapes.S, 2);
   for (let y = -3; y <= a.size[1] + 3; y += cell) for (let x = -3; x <= W + 3; x += cell) {
     if (!inArea([x, y], zone)) continue;
@@ -143,19 +143,19 @@ test('inlay: a narrow floor strip the end mill cannot enter is warned about (an 
   const E = [[0, 0], [26, 0], [26, 8], [8, 8], [8, 18], [22, 18], [22, 24], [8, 24], [8, 32], [26, 32], [26, 40], [0, 40]];
   const a = analyse([lwpoly('A', E, true)]);
   // 3 mm deep, 60 degrees: the arm's floor is 6 - 2 x 1.73 = 2.5 mm wide, under the 1/8" bit
-  const p = N.planInlay(a, tools, jobOf(a), 'female');
+  const p = N.planInlay(a, tools, jobOf(a), 'pocket');
   const w = p.warnings.find((x) => x.kind === 'corners');
   assert.ok(w && /can't reach/.test(w.text) && /won't seat/.test(w.text), w?.text);
   // A shallower pocket (2 mm: the floor 3.7 mm wide) lets the 1/8" bit in
-  const shallow = N.planInlay(a, tools, jobOf(a, { depth: 2 }), 'female');
+  const shallow = N.planInlay(a, tools, jobOf(a, { depth: 2 }), 'pocket');
   assert.ok(!shallow.warnings.some((x) => /can't reach/.test(x.text)), shallow.warnings.map((x) => x.text).join(' | '));
 });
 
-test('inlay: the male can be cut out through its lip, with or without tabs', () => {
+test('inlay: the plug can be cut out through its lip, with or without tabs', () => {
   const a = ring();
-  const none = N.planInlay(a, tools, jobOf(a), 'male');
+  const none = N.planInlay(a, tools, jobOf(a), 'plug');
   assert.ok(!none.ops.some((o) => o.kind === 'cutout'), 'off by default');
-  const free = N.planInlay(a, tools, jobOf(a, { cutout: 'free', pad: 4 }), 'male');
+  const free = N.planInlay(a, tools, jobOf(a, { cutout: 'free', pad: 4 }), 'plug');
   assert.deepEqual(free.ops.map((o) => o.kind), ['pocket', 'inlayv', 'cutout'], 'the cutout is last');
   const cut = free.ops[2];
   assert.equal(cut.tabs, false);
@@ -166,13 +166,13 @@ test('inlay: the male can be cut out through its lip, with or without tabs', () 
   assert.ok(free.stock.width < 48 + 2 * 5 + 0.5 && free.stock.width > 48, 'the stock is the lip plus the margin');
   // Only the lip is cleared, not the board round it
   assert.ok(N.clip.area(free.ops[0].region) < N.clip.area(none.ops[0].region));
-  const tabbed = N.planInlay(a, tools, jobOf(a, { cutout: 'tabs', pad: 4 }), 'male');
+  const tabbed = N.planInlay(a, tools, jobOf(a, { cutout: 'tabs', pad: 4 }), 'plug');
   assert.equal(tabbed.ops[2].tabs, true);
   assert.equal(tabbed.job.tabs.enabled, true);
   // Tabs are no taller than the backing under the lip (6 - 3.8 = 2.2 mm)
   assert.ok(tabbed.job.tabs.height <= 2.2 * 0.6 + 1e-9, `${tabbed.job.tabs.height}`);
-  // The female never gets one
-  assert.ok(!N.planInlay(a, tools, jobOf(a, { cutout: 'tabs' }), 'female').ops.some((o) => o.kind === 'cutout'));
+  // The pocket never gets one
+  assert.ok(!N.planInlay(a, tools, jobOf(a, { cutout: 'tabs' }), 'pocket').ops.some((o) => o.kind === 'cutout'));
   // It makes a program: the cutout holds back at tab height on the tab spans
   for (const plan of [free, tabbed]) {
     const p = N.toolpaths(plan);

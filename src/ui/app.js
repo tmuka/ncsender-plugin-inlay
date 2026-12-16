@@ -1,6 +1,6 @@
 // The Inlays wizard: Drawing (the inlay's settings), Stock & Zero (each part's
-// wood), Operations, Preview & Load. Two programs from one drawing: the female
-// pocket and the male plug; the Female | Male switch picks which one is shown.
+// wood), Operations, Preview & Load. Two programs from one drawing: the pocket
+// and the plug; the Pocket | Plug switch picks which one is shown.
 import { Color } from 'three';
 import * as N from '../core/index.js';
 import { Viewer, OP_COLORS, STOCK_COLORS } from './viewer.js';
@@ -13,7 +13,7 @@ import { wireUnitFields, wireSteppers, textToMm, formatMm } from 'ncsender-unit-
 const CHAMFER = { size: 1, min: 0.5, max: 6, step: 0.5 };
 
 const STEPS = ['Drawing', 'Stock & Zero', 'Operations', 'Preview & Load'];
-const PARTS = { female: 'Female (pocket)', male: 'Male (plug)' };
+const PARTS = { pocket: 'Pocket', plug: 'Plug' };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clock = (sec) => { const s = Math.max(0, Math.round(sec)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -230,14 +230,14 @@ export function mountApp(root, host, engine) {
     await engine('load', { shapes });
     const fresh = N.defaultJob(S.a, 6);
     fresh.inlay = N.inlayOf({});
-    fresh.inlayPart = 'female';
+    fresh.inlayPart = 'pocket';
     // What was last typed or chosen carries to the next drawing: the tabs and where Z zero is
     if (prefs.tabs) for (const k of ['count', 'height', 'length']) if (prefs.tabs[k] > 0) fresh.tabs[k] = prefs.tabs[k];
     if (prefs.zeroZ === 'top' || prefs.zeroZ === 'bed') fresh.zero.z = prefs.zeroZ;
     if (keep?.material) keep = { ...keep, material: N.materialKey(keep.material) };
     S.job = keep ? { ...fresh, ...keep, stock: { ...fresh.stock, ...keep.stock, ...(keep.stock?.fit !== false ? { width: fresh.stock.width, depth: fresh.stock.depth } : {}) }, groups: keep.groups || {}, shapes: keep.shapes || {} } : fresh;
     S.job.inlay = N.inlayOf(S.job);
-    S.job.inlayPart = S.job.inlayPart === 'male' ? 'male' : 'female';
+    S.job.inlayPart = S.job.inlayPart === 'plug' || S.job.inlayPart === 'male' ? 'plug' : 'pocket';
     syncMaterial();
     // Shapes are numbered as read: a saved per-shape choice past the end is stale
     for (const i of Object.keys(S.job.shapes)) if (+i >= S.a.shapes.length) delete S.job.shapes[i];
@@ -559,7 +559,7 @@ export function mountApp(root, host, engine) {
       </div>`;
   }
 
-  // The Female | Male switch (steps 2, 3 and 4 show one part at a time)
+  // The Pocket | Plug switch (steps 2, 3 and 4 show one part at a time)
   const partSwitch = () => `<div class="ncc-seg" role="group" aria-label="Part">${Object.entries(PARTS).map(([k, v]) => `<button type="button" class="${S.job.inlayPart === k ? 'sel' : ''}" data-part="${k}">${v}</button>`).join('')}</div>`;
   function setPart(v) {
     S.job.inlayPart = v; syncMaterial();
@@ -577,7 +577,7 @@ export function mountApp(root, host, engine) {
         ${field('depth', 'Pocket depth', 'How deep the pocket goes. A V-bit this deep must be wide enough.')}
         ${field('gap', 'Glue gap', 'The plug sits this far above the pocket floor, for glue.')}
         ${field('extra', 'Extra plug height', 'The plug stands this far proud of the pocket: plane or sand it flush.')}
-        ${field('pad', 'Lip round the plug', 'The male\u2019s floor is cleared this far past the plug, leaving a lip of backing to hold, saw or flush-trim.')}
+        ${field('pad', 'Lip round the plug', 'The plug\u2019s floor is cleared this far past the plug, leaving a lip of backing to hold, saw or flush-trim.')}
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Cut the plug out</div><div class="ncc-row-sub">${{ off: 'No: the lip stays in the board (saw or trim it yourself).', free: 'Through the lip, so the plug comes free.', tabs: 'Through the lip, leaving 4 tabs to snap or saw.' }[i.cutout] || ''}</div></div>
           <div class="ncc-seg" role="group" aria-label="Cut the plug out">${[['off', 'No'], ['free', 'Cut out'], ['tabs', 'With tabs']].map(([v, l]) => `<button type="button" class="${i.cutout === v ? 'sel' : ''}" data-inlay-cutout="${v}">${l}</button>`).join('')}</div></div>
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">V-bit angle</div><div class="ncc-row-sub">The nearest in your Tool Library. Both parts use the same bit.</div></div>
@@ -585,10 +585,10 @@ export function mountApp(root, host, engine) {
       </div>
       <div class="ncc-card">
         <div class="ncc-label">The two boards</div>
-        <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Female (pocket)</div></div>${mats('female')}</div>
-        ${field('female.thickness', 'Thickness', 'Measure it: the pocket and the stock depend on it.')}
-        <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Male (plug)</div></div>${mats('male')}</div>
-        ${field('male.thickness', 'Thickness', 'At least the plug\u2019s height plus about 2 mm behind it.')}
+        <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Pocket</div></div>${mats('pocket')}</div>
+        ${field('pocket.thickness', 'Thickness', 'Measure it: the pocket and the stock depend on it.')}
+        <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Plug</div></div>${mats('plug')}</div>
+        ${field('plug.thickness', 'Thickness', 'At least the plug\u2019s height plus about 2 mm behind it.')}
       </div>`;
   }
 
@@ -626,7 +626,7 @@ export function mountApp(root, host, engine) {
     // Two even columns: what the stock is on the left, where zero is on the right
     return `
       <div class="ncc-col ncc-half">
-        <div class="ncc-card">${partSwitch()}<div class="ncc-row-sub">${j.inlayPart === 'female' ? 'The pocket is cut in this board, face up.' : 'The plug is cut in this board from its face, mirrored left to right: turn it over to glue it in.'}</div></div>
+        <div class="ncc-card">${partSwitch()}<div class="ncc-row-sub">${j.inlayPart === 'pocket' ? 'The pocket is cut in this board, face up.' : 'The plug is cut in this board from its face, mirrored left to right: turn it over to glue it in.'}</div></div>
         <div class="ncc-card ncc-mat-card"><div class="ncc-label">Material</div><div class="ncc-picks ncc-mats">${mats}</div></div>
         <div class="ncc-card">
           <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title">Stock</div><div class="ncc-row-sub">${esc(PARTS[j.inlayPart])}: the cut area and ${L(j.inlay.margin)} on every side.</div></div></div>
@@ -1311,7 +1311,7 @@ export function mountApp(root, host, engine) {
   async function saveBoth(btn) {
     btn.disabled = true;
     try {
-      for (const part of ['female', 'male']) {
+      for (const part of ['pocket', 'plug']) {
         const r = part === S.job.inlayPart && S.result ? S.result : await engine('plan', {
           tools: S.tools, job: { ...S.job, units: S.units, inlayPart: part }, limits: S.limits, paths: true,
           gcodeOptions: { name: `${S.fileName} - ${part}`, numbering: S.numbering, safeZHeightMm: S.safeZ, safeZCommand: S.safeZCommand },

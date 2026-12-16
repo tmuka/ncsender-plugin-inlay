@@ -18,7 +18,7 @@ export function createEngine() {
 
     async plan({ tools, job, limits, paths, gcodeOptions, timing }) {
       if (!a) throw new Error('No drawing open.');
-      const p = N.planInlay(a, tools, job, job.inlayPart === 'male' ? 'male' : 'female', limits);
+      const p = N.planInlay(a, tools, job, job.inlayPart === 'plug' || job.inlayPart === 'male' ? 'plug' : 'pocket', limits);
       const part = N.partMesh2d(p);
       if (paths) N.toolpaths(p);
       const seconds = paths ? N.runTime(p, timing) : 0;

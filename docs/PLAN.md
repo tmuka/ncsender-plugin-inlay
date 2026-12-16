@@ -1,6 +1,6 @@
 # Inlays: plan
 
-One drawing in, two programs out: a **female** pocket for the dark wood and a **male** plug (mirrored) for the
+One drawing in, two programs out: a **pocket** for the dark wood and a **plug** (mirrored) for the
 light wood. Each part has its own stock, material, zero and tools, so each is its own program.
 
 Started 2026-12-16 from ncCut2D (tmuka/ncsender-plugin-nccut2d, itself from ncCAM and ncLaser; GPL-3.0). The
@@ -8,11 +8,11 @@ idea and the photos are the user's: letters "EL" in walnut with maple plugs, V-b
 
 ## What an inlay is
 
-A V-bit inlay relies on the V-bit cutting the same sloped wall on both parts. The female wall slopes inward
-going down; the male wall slopes outward going down; seat the plug and the walls touch.
+A V-bit inlay relies on the V-bit cutting the same sloped wall on both parts. The pocket's wall slopes inward
+going down; the plug's wall slopes outward going down; seat the plug and the walls touch.
 
 ```
- female (dark wood), cut from the top        male (light wood), cut from the top, mirrored
+ pocket (dark wood), cut from the top        plug (light wood), cut from the top, mirrored
 
  surface ───┐                  ┌─── surface    plug face ┌──────┐
              \                /                          /        \      (face is the cut surface;
@@ -32,19 +32,19 @@ Settings (the dialog's "Inlay" card):
 
 | name | meaning | default |
 | --- | --- | --- |
-| d | pocket depth (female floor) | 3 mm |
+| d | pocket depth (the floor) | 3 mm |
 | g | glue gap: the plug's face sits this far above the pocket floor | 0.2 mm |
 | e | extra plug height: the plug stands proud of the surface by about this, sanded off later | 1 mm |
-| pad (the lip) | how far the male's cleared floor reaches past the plug: the flange of backing round it | 6 mm |
-| cutout | the male: off (lip stays in the board), free (cut out through the lip), tabs (4 tabs) | off |
+| pad (the lip) | how far the plug's cleared floor reaches past the plug: the flange of backing round it | 6 mm |
+| cutout | the plug: off (lip stays in the board), free (cut out through the lip), tabs (4 tabs) | off |
 
-**Female** (stock thickness Tf, zero on top):
+**Pocket** (stock thickness Tf, zero on top):
 
 1. F = S inset by d·k. Flat end mill clears F to depth d (a pocket, the walls at F).
 2. V-bit, tip at depth d, follows F's outline. Its cone at the top surface reaches S: it cuts the wedge
    between F's vertical wall and the sloped wall. One pass; the end mill took the bulk.
 
-**Male** (stock thickness Tm; the drawing mirrored left-right, so it reads right when the plug is turned over):
+**Plug** (stock thickness Tm; the drawing mirrored left-right, so it reads right when the plug is turned over):
 
 1. P = S inset by (d − g)·k. This is the plug's face outline (a little larger than F: it sits g above the floor).
 2. dm = d − g + e: the depth of the cut, which is the plug's height.
@@ -76,15 +76,15 @@ the wizard, remembered drawings, Save to File Manager.
 
 ## What is new
 
-- `src/core/inlay.js`: `planInlay(a, tools, job, part)` for `'female'` and `'male'`: the plan, in the same shape as
+- `src/core/inlay.js`: `planInlay(a, tools, job, part)` for `'pocket'` and `'plug'`: the plan, in the same shape as
   `plan2d`'s, so toolpaths, G-code, the part model and the preview work unchanged.
 - `inlayv` operation in `paths.js`: a V-bit along a loop at one depth, ramping in along the wall, one pass.
 - Two parts in the dialog: step 1 holds the Inlay card (depth, gap, extra, pad, each part's thickness and material);
-  Preview & Load has a Female | Male switch, and Load can load either or save both.
+  Preview & Load has a Pocket | Plug switch, and Load can load either or save both.
 
 ## Output files
 
-Two programs: `<name> - female.nc` and `<name> - male.nc`. With Save to File Manager on, both go to
+Two programs: `<name> - pocket.nc` and `<name> - plug.nc`. With Save to File Manager on, both go to
 File Manager › Inlays. Re-opening: either program carries the drawing and the settings in a comment block
 (compressed), so opening one brings back the pair. Not built yet: first check how QuickCut stores its re-openable
 files and do it the same way. (The same block would let ncCut2D reopen a drawing on the Pi: the tabled idea there.)
@@ -94,7 +94,7 @@ files and do it the same way. (The same block would let ncCut2D reopen a drawing
 - `planInlay` and the `inlayv` op, with tests that simulate both programs and seat the plug in the pocket
   (a ring fits to the grid; an L binds in the plug's inside corner with a 1/8" bit, as warned, and fits with a 1 mm bit).
 - The dialog: step 1 has the Inlay card (depth, gap, extra height, clearing, V-bit angle) and each board's wood and
-  thickness; steps 2 to 4 have a Female | Male switch; Load loads the part on show; **Save both programs to File
+  thickness; steps 2 to 4 have a Pocket | Plug switch; Load loads the part on show; **Save both programs to File
   Manager** saves the pair. Tried in the dev harness (`node dev/serve.mjs`, fixture `tests/fixtures/el.dxf`).
 - One finding that changed the geometry: the plug's V wall must be only d - g tall, not the whole cut. The extra
   height is a vertical foot the end mill cuts. With the V wall cut to the full height the cone is too fat at the plug's
@@ -108,9 +108,9 @@ files and do it the same way. (The same block would let ncCut2D reopen a drawing
   The planner picks the smallest end mill when none is clean and warns. Real inlay software V-carves such places
   to a shallower depth (a medial-axis pass); that is the next big piece.
 - **Two end mills.** One flat bit clears each area. A big bit for the bulk and a small one for the corners and narrow
-  places (ncCut2D's `corners` op does this for 3D) would cut run time a lot: the male's background took 5 min
+  places (ncCut2D's `corners` op does this for 3D) would cut run time a lot: the plug's background took 5 min
   with a 1/8" bit in the harness.
-- The male's lip and optional cut-out (2026-12-16, asked for by the user after trying test.1 on the Pi).
+- The plug's lip and optional cut-out (2026-12-16, asked for by the user after trying test.1 on the Pi).
 - Straight-bit inlays, the assembled preview and a Load that loads both: below.
 
 ## Prototype scope (V-bit only)
@@ -118,7 +118,7 @@ files and do it the same way. (The same block would let ncCut2D reopen a drawing
 Done in the first pass: planner, the V-bit pass, tests that simulate both parts and check the plug fits the pocket,
 G-code for both, and the dialog switch. Left out on purpose:
 
-- **Straight bit inlays** (no taper): the female is a pocket; the plug needs its outside corners rounded to the
+- **Straight bit inlays** (no taper): the pocket's walls are straight, and the plug needs its outside corners rounded to the
   pocket's corner radius, and a clearance. Next.
 - Tab count is fixed at 4 in the dialog (the planner takes `inlay.tabs`).
 - **Assembled preview** (the plug in the pocket).

@@ -2,8 +2,8 @@
 
 V-bit inlays inside ncSender: one drawing, two programs.
 
-- **Female (pocket)** for the dark wood: a flat end mill clears the floor, then a V-bit cuts the sloped wall.
-- **Male (plug)** for the light wood: the drawing mirrored, a V-bit cuts the plug's sloped wall inside a cleared
+- **Pocket** for the dark wood: a flat end mill clears the floor, then a V-bit cuts the sloped wall.
+- **Plug** for the light wood: the drawing mirrored, a V-bit cuts the plug's sloped wall inside a cleared
   floor round it (a lip of backing for a bandsaw or flush trim router), and the plug stands a little proud so you can
   plane or sand it flush after gluing. Optionally cut the plug out through the lip, with or without tabs.
 - Each part has its own wood, thickness, stock and zero. Both use the same V-bit so the walls match.
