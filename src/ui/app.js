@@ -167,6 +167,7 @@ export function mountApp(root, host, engine) {
     const seq = ++loadSeq, gone = () => seq !== loadSeq;
     const name = last ? last.name : file.name;
     if (!DRAWING.test(name)) { S.error = /\.(step|stp|stl|3mf)$/i.test(name) ? 'That’s a 3D part: open it in ncCAM. inlays reads drawings: DXF, SVG, PDF or AI.' : 'Open a DXF, SVG, PDF or AI drawing.'; render(); return; }
+    S.fromRecent = !file; // a drawing kept in this browser, not read from the file just now
     S.fileName = name; S.loading = `Reading ${name}…`; S.error = ''; S.plan = null; S.result = null; S.a = null; S.part = null; S.sel = new Set();
     S.step = 1; S.maxStep = 1;
     render();
@@ -462,7 +463,8 @@ export function mountApp(root, host, engine) {
           <div style="display: flex; align-items: center; gap: 12px; min-width: 0">
             <div class="ncc-drop-icon" style="width: 38px; height: 38px; border-radius: 10px">${ICONS.part}</div>
             <div style="min-width: 0"><div class="ncc-file-name">${esc(S.fileName)}</div>
-            <div class="ncc-file-sub ncc-mono">${a ? `${n(a.size[0])} × ${L(a.size[1])} · ${a.shapes.length} shape${a.shapes.length === 1 ? '' : 's'}` : '&nbsp;'}</div></div>
+            <div class="ncc-file-sub ncc-mono">${a ? `${n(a.size[0])} × ${L(a.size[1])} · ${a.shapes.length} shape${a.shapes.length === 1 ? '' : 's'}` : '&nbsp;'}</div>
+            ${S.fromRecent && a ? '<div class="ncc-file-sub">The copy kept in this browser: open the file again (or drop it here) to pick up edits.</div>' : ''}</div>
           </div>
           <div style="display: flex; gap: 8px; align-items: center">
           ${recentList().length ? `<select class="ncc-select ncc-recent-pick" data-recent aria-label="Recent drawings" ${S.loading ? 'disabled' : ''}><option value="">Recent drawings…</option>${recentList().map((r) => `<option value="${esc(r.key)}">${esc(r.name)} · ${when(r.savedAt)}</option>`).join('')}</select>` : ''}
@@ -1205,7 +1207,7 @@ export function mountApp(root, host, engine) {
       if (t.dataset.done === t.value) return;
       t.dataset.done = t.defaultValue = t.value;
     }
-    if (t.matches('[data-file]')) return openFile(t.files[0]);
+    if (t.matches('[data-file]')) { const f = t.files[0]; t.value = ''; return openFile(f); } // cleared, so the same file picked again still fires
     if (t.matches('[data-recent]')) return t.value && openRecent(t.value);
     // Typed or stepped: the number of tabs, a tab's size, the chamfer's width
     if (t.dataset.tabcount !== undefined) {
@@ -1290,12 +1292,15 @@ export function mountApp(root, host, engine) {
   root.addEventListener('focusout', (e) => commitUnit(e.target));
   root.addEventListener('keydown', (e) => { if (e.key === 'Enter') commitUnit(e.target); });
 
-  root.addEventListener('dragover', (e) => { const z = e.target.closest('[data-drop]'); if (z) { e.preventDefault(); z.classList.add('over'); } });
+  // A drawing dropped anywhere on the dialog opens, also over one that is open (an edited file replaces it); the
+  // browser would otherwise open the dropped file in the page
+  const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
+  root.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); root.querySelector('[data-drop]')?.classList.add('over'); });
   root.addEventListener('dragleave', (e) => { const z = e.target.closest('[data-drop]'); if (z) z.classList.remove('over'); });
   root.addEventListener('drop', (e) => {
-    const z = e.target.closest('[data-drop]');
-    if (!z) return;
+    if (!hasFiles(e)) return;
     e.preventDefault();
+    root.querySelector('[data-drop]')?.classList.remove('over');
     openFile(e.dataTransfer.files[0]);
   });
 
