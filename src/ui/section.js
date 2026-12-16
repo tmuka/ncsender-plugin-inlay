@@ -53,8 +53,8 @@ const pill = (x, y, text, { rotate = false, muted = false } = {}) => {
 export function renderSection(inlay, k, L) {
   const g = sectionGeometry(inlay, k);
   const id = `ncs${++seq}`;
-  const VW = 500, VH = 322;
-  const ax0 = 74, ax1 = VW - 150, ay0 = 46, ay1 = 232;
+  const VW = 520, VH = 322;
+  const ax0 = 74, ax1 = VW - 170, ay0 = 46, ay1 = 232;
   const s = Math.min((ax1 - ax0) / (g.x1 - g.x0), (ay1 - ay0) / (g.y1 - g.y0));
   const ox = ax0 + ((ax1 - ax0) - (g.x1 - g.x0) * s) / 2, oy = ay0 + ((ay1 - ay0) - (g.y1 - g.y0) * s) / 2;
   const X = (x) => ox + (x - g.x0) * s, Y = (y) => oy + (y - g.y0) * s;
@@ -110,8 +110,8 @@ export function renderSection(inlay, k, L) {
   // Dimensions
   const dxL = lx - 40, dxR = rx + 24;
   parts.push(dimV(dxL, surfY, floorY, `${L(g.d)} deep`, [lx], [X(g.d * k)]));
-  if (g.e > 0.001) parts.push(dimV(dxR, Y(-g.e), surfY, `${L(g.e)} proud`, [X(g.W0 + g.lip), 0], [rx, 0], true));
-  parts.push(dimV(dxR, faceY, floorY, `${L(g.g)} gap`, [X(g.W0 - g.db * k), 0], [X(g.W0 - g.d * k), 0], true));
+  if (g.e > 0.001) parts.push(dimV(dxR, Y(-g.e), surfY, `${L(g.e)} surface`, [X(g.W0 + g.lip), 0], [rx, 0], true));
+  parts.push(dimV(dxR, faceY, floorY, `${L(g.g)} glue gap`, [X(g.W0 - g.db * k), 0], [X(g.W0 - g.d * k), 0], true));
   // The wall's angle, on the wood beside the left wall
   parts.push(pill((X(g.d * k / 2) + lx) / 2 + 6, (surfY + floorY) / 2, `${Math.round((2 * Math.atan(k) * 180) / Math.PI)}° V`, { muted: true }));
   // The lip: across the end of the backing slab
@@ -128,6 +128,6 @@ export function renderSection(inlay, k, L) {
   const issue = g.issues.includes('pocket') ? 'The pocket is as deep as its board.' : g.issues.includes('backing') ? `Only ${L(g.backing)} of backing is left behind the lip.` : '';
   parts.push(issue
     ? `<text x="${VW / 2}" y="${VH - 18}" class="ncc-fig-warn">${issue}</text>`
-    : `<text x="${VW / 2}" y="${VH - 18}" class="ncc-fig-note">the plug sits ${L(g.g)} above the floor and stands ${L(g.e)} proud</text>`);
+    : `<text x="${VW / 2}" y="${VH - 18}" class="ncc-fig-note">plug depth ${L(g.db)} = pocket depth less the glue gap · surface gap ${L(g.e)}</text>`);
   return `<svg viewBox="0 0 ${VW} ${VH}" role="img" aria-label="The inlay in section: the plug seated in the pocket">${parts.join('')}</svg>`;
 }

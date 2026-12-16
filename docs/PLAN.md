@@ -111,6 +111,22 @@ files and do it the same way. (The same block would let ncCut2D reopen a drawing
   grain; the plug in the same material is drawn darker so the two read apart. Geometry: `src/core/section.js`
   (`sectionGeometry`, tested); drawing: `src/ui/section.js` (`renderSection`); CSS: `.ncc-fig-*` in config.html.
 
+- **Three programs** (2026-12-16, after reading the Cutting It Close / Sienci guide, pasted by the user, and Vectric's
+  inlay docs): Pocket, Plug and **Surface**: once the plugs are glued in, a flat end mill takes their backing and the
+  surface gap off flush with the pocket board (the guide's step 5), round the plugs only. Its Z zero is the pocket board's
+  surface, not the top of the plugs; XY zero is the pocket's.
+- **Defaults from the guide:** glue gap 0.5 mm (0.02"), **surface gap** 2.5 mm (0.1"; was "extra plug height"), plug
+  depth = pocket depth less the glue gap (0.23" in the guide), pocket board 19 mm and plug board 15 mm (the guide's 0.6").
+  The dialog shows the plug depth. Vectric's page gives 0.02 to 0.2 mm as common glue gaps; the guide uses a bigger one on purpose
+  (tolerance for small errors, no hollow sound).
+- **Angle:** 30, 60 or 90 degrees is the preferred angle; the bit used is the nearest in the Tool Library that reaches the
+  depth, and the dialog says which. The guide uses a 30 degree bit (a steep wall keeps thin strokes: at 0.25" deep the wall runs
+  out 0.067" a side, against 0.14" for 60 degrees).
+- **One tool per step across programs:** a tool picked in Operations is stored by the step's role (`vbit`, `clear`, `cutout`,
+  `surface`), so it applies to the same step in every program: pocket, plug and surface use one V-bit. A picked V-bit also drives the
+  geometry (the wall's slope) of all three, and the plan warns if it cannot make the wall. "Choose it for me" undoes it.
+- Lasers and pins that the Tool Library carries as 'flat' tools are never picked as end mills.
+
 ## Known limits (prototype)
 
 - **Narrow places.** A V-bit pocket d deep needs shapes wider than 2 d k (3.5 mm for 3 mm deep, 60 degrees): narrower

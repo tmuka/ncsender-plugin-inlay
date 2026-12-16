@@ -32,7 +32,7 @@ export function gcode(p, opts = {}) {
   const lines = [
     comment(`inlays: ${name}`),
     comment(`Stock ${num(s.width)} x ${num(s.depth)} x ${num(s.thickness)} mm, ${(MATERIALS[p.job.material] || {}).name || p.job.material}, ${(FINISHES[p.job.finish] || {}).name || p.job.finish}`),
-    comment(`Zero: X Y at the ${ZERO_NAMES[p.job.zero.xy] || p.job.zero.xy}, Z on ${p.job.zero.z === 'bed' ? 'the bed' : 'top of the stock'}`),
+    comment(`Zero: X Y at the ${ZERO_NAMES[p.job.zero.xy] || p.job.zero.xy}, Z on ${p.job.zero.z === 'bed' ? 'the bed' : p.job.zero.z === 'surface' ? "the pocket board's surface (not the top of the plugs)" : 'top of the stock'}`),
   ];
   const ops = p.ops.filter((o) => o.enabled && o.moves && o.moves.length);
   for (const t of [...new Map(ops.map((o) => [o.tool.id, o.tool])).values()]) lines.push(comment(`T${toolNumber(t, numbering)}: ${t.name}, ${num(t.diameter)} mm`));

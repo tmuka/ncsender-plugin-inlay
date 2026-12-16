@@ -12,7 +12,10 @@ const analyse = (entities) => N.analyze2d(N.readDxf(dxf({ entities })).shapes);
 const ring = () => analyse([circle('A', 30, 30, 20), circle('A', 30, 30, 7)]);
 // An L, so left and right differ
 const ell = () => analyse([lwpoly('A', [[0, 0], [40, 0], [40, 10], [10, 10], [10, 30], [0, 30]], true)]);
-const jobOf = (a, inlay = {}) => ({ ...N.defaultJob(a, 6), inlay });
+// The tests' numbers are the planner's earlier defaults (glue gap 0.2, extra 1, 6 mm boards); the guide's
+// (0.5, 2.5, 19 and 15 mm) are the defaults now, checked in their own test below
+const OLD = { gap: 0.2, extra: 1, pocket: { thickness: 6 }, plug: { thickness: 6 } };
+const jobOf = (a, inlay = {}) => ({ ...N.defaultJob(a, 6), inlay: { ...OLD, ...inlay, pocket: { ...OLD.pocket, ...inlay.pocket }, plug: { ...OLD.plug, ...inlay.plug } } });
 const parts = (a, job = jobOf(a)) => ({ pocket: N.planInlay(a, tools, job, 'pocket'), plug: N.planInlay(a, tools, job, 'plug') });
 
 test('inlay: each part is a flat clearing and a V-bit pass, with the same V-bit', () => {
@@ -203,5 +206,114 @@ test('inlay: the plug\'s floor is cleared beside the V-bit path whatever the lip
     // The cut-out follows the lip asked for: round the foot at pad 0
     const cb = N.clip.bounds(p.ops[2].region);
     assert.ok(Math.abs((cb.maxX - cb.minX) - (2 * R + 2 * pad)) < 0.3, `cut-out width ${cb.maxX - cb.minX} at pad ${pad}`);
+  }
+});
+
+test('inlay: with the guide\'s defaults (glue gap 0.5, surface gap 2.5) the plan is clean and the plug seats', () => {
+  const a = ring(), job = { ...N.defaultJob(a, 6), inlay: {} };
+  for (const part of ['pocket', 'plug']) {
+    const p = N.planInlay(a, tools, job, part);
+    assert.deepEqual(p.warnings, [], part);
+  }
+  const plug = N.planInlay(a, tools, job, 'plug');
+  assert.ok(Math.abs(plug.ops[1].zBottom - (15 - 2.5)) < 1e-9, 'the V wall: pocket depth less the glue gap');
+  assert.ok(Math.abs(plug.ops[0].zBottom - (15 - 5)) < 1e-9, 'cleared to the wall plus the surface gap');
+  const r = fit(a, 0.1, job);
+  assert.ok(r.worst <= 0.15, `worst overlap ${r.worst.toFixed(3)} mm`);
+  assert.ok(Math.abs(r.gap - 0.5) < 0.03, `glue gap ${r.gap}`);
+});
+
+test('inlay: the third program surfaces the plugs flush with the pocket board, with Z zero on the board', () => {
+  const a = ring(), job = jobOf(a, { pad: 4, plug: { thickness: 10 } });
+  const p = N.planInlay(a, tools, job, 'surface');
+  assert.deepEqual(p.warnings, []);
+  assert.equal(p.ops.length, 1);
+  const op = p.ops[0];
+  // The plug stands the surface gap (1) and its backing (10 - (2.8 + 1) = 6.2) above the board (6): 13.2 in all
+  assert.equal(op.label, 'Surface the top');
+  assert.ok(Math.abs(op.zTop - 13.2) < 1e-9 && Math.abs(op.zBottom - 6) < 1e-9, `${op.zTop} .. ${op.zBottom}`);
+  assert.ok(Math.abs(p.stock.thickness - 13.2) < 1e-9 && Math.abs(p.zero.z - 6) < 1e-9, 'Z zero is the pocket board surface');
+  assert.equal(p.job.zero.z, 'surface');
+  // The same XY zero as the pocket program: the pocket's stock corner
+  const pocket = N.planInlay(a, tools, job, 'pocket');
+  assert.ok(Math.abs(p.stock.minX - pocket.stock.minX) < 1e-9 && Math.abs(p.stock.minY - pocket.stock.minY) < 1e-9 && Math.abs(p.zero.x - pocket.zero.x) < 1e-9);
+  // Run it: round the plugs the top comes down to the board, elsewhere nothing is touched
+  const t = N.toolpaths(p);
+  const { hm } = N.simulate(t, 0.2);
+  const at = (x, y) => hm.h[Math.round((y - hm.y0) / hm.cell) * hm.nx + Math.round((x - hm.x0) / hm.cell)];
+  const cx = a.size[0] / 2, cy = a.size[1] / 2;
+  assert.ok(Math.abs(at(cx + 14, cy) - 6) < 0.05, `on a plug: ${at(cx + 14, cy)}`);
+  assert.ok(Math.abs(at(-4, -4) - 13.2) < 1e-6, 'the stock corner is not cut');
+  // The program: Z from the board surface (0) up to the plugs' top; the header says where zero is
+  const gc = N.gcode(t, { name: 'surface' });
+  assert.ok(/pocket board's surface/.test(gc), 'the header');
+  const zs = [...gc.matchAll(/Z(-?[\d.]+)/g)].map((m) => +m[1]);
+  assert.ok(Math.min(...zs) >= -1e-9 && zs.includes(0), `lowest Z ${Math.min(...zs)}`);
+  assert.equal(N.simulate(t, 0.3).collisions.length, 0);
+});
+
+test('inlay: nothing to surface when nothing stands above the board', () => {
+  const a = ring();
+  const p = N.planInlay(a, tools, jobOf(a, { extra: 0, plug: { thickness: 2.8 } }), 'surface');
+  assert.equal(p.ops.length, 0);
+  assert.ok(p.warnings.some((w) => /nothing to surface/i.test(w.text)), p.warnings.map((w) => w.text).join('|'));
+});
+
+test('inlay: a 30 degree V-bit is picked when asked for and it reaches the depth', () => {
+  const lib = N.normalizeTools([...LIBRARY, { id: 30, toolId: 30, name: '30° V-bit', type: 'v-bit', diameter: 6.35, dimensions: { flute_length: 12, taper_angle: 15 } }]);
+  const a = ring();
+  // 0.25" deep: a 60° 12.7 mm bit reaches it, the 30° 6.35 mm bit does too; the preferred angle decides
+  const p30 = N.planInlay(a, lib, jobOf(a, { depth: 6.35, angle: 30 }), 'pocket');
+  assert.equal(p30.ops[1].tool.id, 30);
+  assert.equal(Math.round(p30.ops[1].tool.angle), 30);
+  const p60 = N.planInlay(a, lib, jobOf(a, { depth: 6.35, angle: 60 }), 'pocket');
+  assert.equal(p60.ops[1].tool.id, 7);
+  // The thin-stroke limit (2 d tan(half angle)) is far smaller with the 30° bit: the same stripe is kept
+  const stripe = analyse([lwpoly('A', [[0, 0], [30, 0], [30, 4], [0, 4]], true)]);
+  assert.ok(N.planInlay(stripe, lib, jobOf(stripe, { depth: 6.35, angle: 30, plug: { thickness: 15 } }), 'pocket').ops.length > 0, '4 mm stroke at 6.35 deep, 30 deg');
+  assert.ok(N.planInlay(stripe, lib, jobOf(stripe, { depth: 6.35, angle: 60, plug: { thickness: 15 } }), 'pocket').warnings.some((w) => w.kind === 'thin'), '60 deg drops it');
+});
+
+test('inlay: a tool picked for a step is used for the same step in every program (one V-bit for pocket, plug and surface)', () => {
+  const lib = N.normalizeTools([...LIBRARY, { id: 30, toolId: 30, name: '30° V-bit', type: 'v-bit', diameter: 6.35, dimensions: { flute_length: 12, taper_angle: 15 } }]);
+  const a = ring();
+  const auto = jobOf(a), picked = { ...jobOf(a), toolOverride: { vbit: 30 } };
+  // Without a pick both programs use the same V-bit (the 60 degree one)
+  assert.equal(N.planInlay(a, lib, auto, 'pocket').ops[1].tool.id, 7);
+  assert.equal(N.planInlay(a, lib, auto, 'plug').ops[1].tool.id, 7);
+  // Picking the 30 degree bit changes both, and the walls are cut for it: the pocket floor is wider (a steeper wall)
+  const pocket = N.planInlay(a, lib, picked, 'pocket'), plug = N.planInlay(a, lib, picked, 'plug'), surface = N.planInlay(a, lib, picked, 'surface');
+  assert.equal(pocket.ops[1].tool.id, 30);
+  assert.equal(plug.ops[1].tool.id, 30);
+  const k30 = Math.tan(Math.PI / 12);
+  assert.ok(Math.abs(pocket.inlay.k - k30) < 1e-9 && Math.abs(plug.inlay.k - k30) < 1e-9 && Math.abs(surface.inlay.k - k30) < 1e-9, 'the geometry follows the bit, in all three');
+  assert.ok(N.clip.area(pocket.inlay.shapes.F) > N.clip.area(N.planInlay(a, lib, auto, 'pocket').inlay.shapes.F), 'a steeper wall leaves a bigger floor');
+  // The end mill picked for the clearing step too
+  const clear = { ...jobOf(a), toolOverride: { clear: 3 } };
+  assert.equal(N.planInlay(a, lib, clear, 'pocket').ops[0].tool.id, 3);
+  assert.equal(N.planInlay(a, lib, clear, 'plug').ops[0].tool.id, 3);
+  // A bit that cannot make the wall is used as picked, and the plan says so
+  const tiny = { ...jobOf(a, { depth: 6.35 }), toolOverride: { vbit: 30 } };
+  assert.ok(!N.planInlay(a, lib, tiny, 'pocket').warnings.some((w) => /can't make/.test(w.text)), 'the 30 degree bit reaches 6.35');
+  const wide = N.normalizeTools([...LIBRARY, { id: 90, toolId: 90, name: '90° V-bit', type: 'v-bit', diameter: 6.35, dimensions: { flute_length: 12, taper_angle: 45 } }]);
+  const big = analyse([lwpoly('A', [[0, 0], [60, 0], [60, 40], [0, 40]], true)]); // room for a 6.35 deep floor
+  const bad = { ...jobOf(big, { depth: 6.35 }), toolOverride: { vbit: 90 } };
+  for (const part of ['pocket', 'plug']) {
+    const p = N.planInlay(big, wide, bad, part);
+    assert.equal(p.ops[1].tool.id, 90, part);
+    assert.ok(p.warnings.some((w) => /can't make/.test(w.text)), `${part}: ${p.warnings.map((w) => w.text).join('|')}`);
+  }
+});
+
+test('inlay: a laser module or a pin in the Tool Library is never picked as an end mill', () => {
+  const lib = N.normalizeTools([...LIBRARY.filter((t) => t.type !== 'flat'),
+    { id: 40, toolId: 40, name: '60W Laser · LaserTree', type: 'flat', diameter: 0.1524 },       // no flute length: it "reaches" everything
+    { id: 41, toolId: 41, name: '1/4" Steel Pin', type: 'flat', diameter: 6.35, dimensions: { flute_length: 0.5 } },
+    { id: 42, toolId: 42, name: '1/8" End Mill', type: 'flat', diameter: 3.175, dimensions: { flute_length: 12 } }]);
+  const a = ring();
+  for (const part of ['pocket', 'plug', 'surface']) {
+    const p = N.planInlay(a, lib, jobOf(a), part);
+    const clear = p.ops.find((o) => o.kind === 'pocket');
+    assert.equal(clear.tool.id, 42, `${part}: ${clear.tool.name}`);
   }
 });

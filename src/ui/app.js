@@ -14,7 +14,9 @@ import { wireUnitFields, wireSteppers, textToMm, formatMm } from 'ncsender-unit-
 const CHAMFER = { size: 1, min: 0.5, max: 6, step: 0.5 };
 
 const STEPS = ['Drawing', 'Stock & Zero', 'Operations', 'Preview & Load'];
-const PARTS = { pocket: 'Pocket', plug: 'Plug' };
+const PARTS = { pocket: 'Pocket', plug: 'Plug', surface: 'Surface' };
+// The Surface program is for the pocket board once the plugs are glued in: it takes that board's wood and thickness
+const boardOf = (part) => (part === 'surface' ? 'pocket' : part);
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clock = (sec) => { const s = Math.max(0, Math.round(sec)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -100,7 +102,7 @@ export function mountApp(root, host, engine) {
   // as QuickCut): shown and read in the machine's units, kept in mm
   const imperial = () => S.units === 'in';
   // The part on show: its wood and thickness are the job's (what steps 2-4 read)
-  const syncMaterial = () => { const m = S.job.inlay[S.job.inlayPart]; S.job.material = m.material; S.job.stock.thickness = m.thickness; };
+  const syncMaterial = () => { const m = S.job.inlay[boardOf(S.job.inlayPart)]; S.job.material = m.material; S.job.stock.thickness = m.thickness; };
   const fmt = (mm) => formatMm(mm, imperial());
   const mmOf = (t) => { const v = textToMm(t.value, imperial()); return v != null && Number.isFinite(v) && v > 0 ? v : null; };
   let planSeq = 0;
@@ -239,7 +241,7 @@ export function mountApp(root, host, engine) {
     if (keep?.material) keep = { ...keep, material: N.materialKey(keep.material) };
     S.job = keep ? { ...fresh, ...keep, stock: { ...fresh.stock, ...keep.stock, ...(keep.stock?.fit !== false ? { width: fresh.stock.width, depth: fresh.stock.depth } : {}) }, groups: keep.groups || {}, shapes: keep.shapes || {} } : fresh;
     S.job.inlay = N.inlayOf(S.job);
-    S.job.inlayPart = S.job.inlayPart === 'plug' || S.job.inlayPart === 'male' ? 'plug' : 'pocket';
+    S.job.inlayPart = { plug: 'plug', male: 'plug', surface: 'surface' }[S.job.inlayPart] || 'pocket';
     syncMaterial();
     // Shapes are numbered as read: a saved per-shape choice past the end is stale
     for (const i of Object.keys(S.job.shapes)) if (+i >= S.a.shapes.length) delete S.job.shapes[i];
@@ -565,6 +567,24 @@ export function mountApp(root, host, engine) {
       </div>`;
   }
 
+  // A V-bit picked in the operations list is the pocket's, the plug's and the surface's: say so, and the way back
+  function vbitPickedCard() {
+    const id = S.job.toolOverride?.vbit;
+    if (id == null) return '';
+    const t = S.tools.find((x) => x.id === id);
+    return `<div class="ncc-card"><div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title">V-bit picked: ${esc(t ? t.name : `tool ${id}`)}</div><div class="ncc-row-sub">One V-bit for the pocket, the plug and the surface, so the walls fit. A steeper or wider bit changes how deep and how narrow the walls can be.</div></div><button type="button" class="ncc-btn muted" data-act="vbit-auto">Choose it for me</button></div></div>`;
+  }
+
+  // Which V-bit the plan uses: the nearest to the angle asked among those in the Tool Library that reach the depth.
+  // A steeper bit (30 degrees) keeps thin strokes, which a wide one cannot cut at depth.
+  const vbitNote = () => {
+    const op = S.plan?.ops?.find((o) => o.kind === 'inlayv');
+    if (!op) return 'The nearest in your Tool Library that reaches the depth. Both parts use the same bit.';
+    const asked = S.job.inlay.angle;
+    if (S.job.toolOverride?.vbit != null) return `Using ${esc(op.tool.name)} (${Math.round(op.tool.angle)}\u00b0), picked in Operations for the pocket, the plug and the surface.`;
+    return `Using ${esc(op.tool.name)} (${Math.round(op.tool.angle)}\u00b0)${Math.round(op.tool.angle) === asked ? '' : `: no ${asked}\u00b0 bit in your Tool Library reaches the depth`}. Both parts use it.`;
+  };
+
   // The settings as a drawing, redrawn as they change (while typing, before the value is committed)
   const sectionK = (inlay) => S.plan?.inlay?.k ?? Math.tan(((inlay.angle || 60) * Math.PI) / 360);
   const sectionCard = (inlay = S.job.inlay) => `<div class="ncc-card ncc-section-card"><div class="ncc-section" data-section>${renderSection(inlay, sectionK(inlay), L)}</div></div>`;
@@ -585,13 +605,13 @@ export function mountApp(root, host, engine) {
     return `<div class="ncc-card">
         <div class="ncc-label">Inlay</div>
         ${field('depth', 'Pocket depth', 'How deep the pocket goes. A V-bit this deep must be wide enough.')}
-        ${field('gap', 'Glue gap', 'The plug sits this far above the pocket floor, for glue.')}
-        ${field('extra', 'Extra plug height', 'The plug stands this far proud of the pocket: plane or sand it flush.')}
+        ${field('gap', 'Glue gap', 'The plug sits this far above the pocket floor: room for glue, and it never bottoms out. The plug\u2019s V wall is the pocket depth less this.')}
+        ${field('extra', 'Surface gap', 'The plug\u2019s backing stands this far above the pocket board, so glue doesn\u2019t bond them there. Surface it flush after gluing.')}
         ${field('pad', 'Lip round the plug', 'The cut-out goes this far past the plug\u2019s foot, leaving a lip of backing to hold, saw or flush-trim. 0: right along the foot. The floor beside the plug is always cleared at least 3 mm.')}
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Cut the plug out</div><div class="ncc-row-sub">${{ off: 'No: the lip stays in the board (saw or trim it yourself).', free: 'Through the lip, so the plug comes free.', tabs: 'Through the lip, leaving 4 tabs to snap or saw.' }[i.cutout] || ''}</div></div>
           <div class="ncc-seg" role="group" aria-label="Cut the plug out">${[['off', 'No'], ['free', 'Cut out'], ['tabs', 'With tabs']].map(([v, l]) => `<button type="button" class="${i.cutout === v ? 'sel' : ''}" data-inlay-cutout="${v}">${l}</button>`).join('')}</div></div>
-        <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">V-bit angle</div><div class="ncc-row-sub">The nearest in your Tool Library. Both parts use the same bit.</div></div>
-          <div class="ncc-seg" role="group" aria-label="V-bit angle">${[60, 90].map((v) => `<button type="button" class="${i.angle === v ? 'sel' : ''}" data-inlay-angle="${v}">${v}\u00b0</button>`).join('')}</div></div>
+        <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">V-bit angle</div><div class="ncc-row-sub">${vbitNote()}</div></div>
+          <div class="ncc-seg" role="group" aria-label="V-bit angle">${[30, 60, 90].map((v) => `<button type="button" class="${i.angle === v ? 'sel' : ''}" data-inlay-angle="${v}">${v}\u00b0</button>`).join('')}</div></div>
       </div>
       <div class="ncc-card">
         <div class="ncc-label">The two boards</div>
@@ -632,11 +652,11 @@ export function mountApp(root, host, engine) {
   function stepStock() {
     const j = S.job, st = S.plan?.stock || {};
     const mats = Object.entries(N.MATERIALS).map(([k, m]) => `<button class="ncc-pick ncc-mat ${j.material === k ? 'sel' : ''}" type="button" data-material="${k}"><span class="ncc-mat-swatch" style="background: ${STOCK_COLORS[k]}"></span>${esc(m.name)}<small>${esc(m.note)}</small></button>`).join('');
-    const field = (key, label, value) => `<div class="ncc-field"><label for="ncc-${key}">${label}</label><input id="ncc-${key}" class="ncc-input ncc-mono" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" ${key === 'thickness' ? `data-inlay="${j.inlayPart}.thickness"` : 'disabled'} value="${fmt(value)}"></div>`;
+    const field = (key, label, value) => `<div class="ncc-field"><label for="ncc-${key}">${label}</label><input id="ncc-${key}" class="ncc-input ncc-mono" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" ${key === 'thickness' && j.inlayPart !== 'surface' ? `data-inlay="${j.inlayPart}.thickness"` : 'disabled'} value="${fmt(value)}"></div>`;
     // Two even columns: what the stock is on the left, where zero is on the right
     return `
       <div class="ncc-col ncc-half">
-        <div class="ncc-card">${partSwitch()}<div class="ncc-row-sub">${j.inlayPart === 'pocket' ? 'The pocket is cut in this board, face up.' : 'The plug is cut in this board from its face, mirrored left to right: turn it over to glue it in.'}</div></div>
+        <div class="ncc-card">${partSwitch()}<div class="ncc-row-sub">${{ pocket: 'The pocket is cut in this board, face up.', plug: 'The plug is cut in this board from its face, mirrored left to right: turn it over to glue it in.', surface: 'After the plugs are glued in: this takes their backing and the surface gap off, flush with the pocket board. It is the pocket board, so its wood and thickness are the pocket\u2019s.' }[j.inlayPart]}</div></div>
         <div class="ncc-card ncc-mat-card"><div class="ncc-label">Material</div><div class="ncc-picks ncc-mats">${mats}</div></div>
         <div class="ncc-card">
           <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title">Stock</div><div class="ncc-row-sub">${esc(PARTS[j.inlayPart])}: the cut area and ${L(j.inlay.margin)} on every side.</div></div></div>
@@ -647,10 +667,12 @@ export function mountApp(root, host, engine) {
       <div class="ncc-col ncc-half">
         <div class="ncc-card ncc-zero-card"><div class="ncc-label">Where is zero?</div>${zeroPicker(st)}
           <div style="font-size: 14px">X Y zero: <strong>${esc(zeroName(j.zero.xy))}</strong> of the stock</div>
-          <div class="ncc-seg" role="group" aria-label="Z zero">
+          ${j.inlayPart === 'surface'
+            ? '<div style="font-size: 14px">Z zero: <strong>the pocket board\u2019s surface</strong>, not the top of the plugs. The cut comes down to it.</div>'
+            : `<div class="ncc-seg" role="group" aria-label="Z zero">
             <button type="button" class="${j.zero.z === 'top' ? 'sel' : ''}" data-z="top">Z0 on top of stock</button>
             <button type="button" class="${j.zero.z === 'bed' ? 'sel' : ''}" data-z="bed">Z0 on the bed</button>
-          </div>
+          </div>`}
         </div>
       </div>`;
   }
@@ -685,7 +707,7 @@ export function mountApp(root, host, engine) {
     // Same stock: keep the camera where the operator turned it
     const key = `${S.part?.positions?.length}|${st.width}|${st.depth}|${st.thickness}`;
     viewer.keepCamera = shownZero === key;
-    viewer.showZero({ stock: st, part: S.part, points, selected: S.job.zero.xy, zFace: S.job.zero.z, color: STOCK_COLORS[S.job.material], accent });
+    viewer.showZero({ stock: st, part: S.part, points, selected: S.job.zero.xy, zFace: S.job.inlayPart === 'surface' ? 'top' : S.job.zero.z, color: STOCK_COLORS[S.job.material], accent });
     shownZero = key;
     shownPart = null; shownResult = null;
     viewer.onPick = null;
@@ -702,7 +724,7 @@ export function mountApp(root, host, engine) {
       return `<div class="ncc-op ${o.enabled ? '' : 'off'} ${S.focusOp === o.id ? 'focus' : ''}" data-focus="${o.id}">
         <div class="ncc-op-icon" style="background: color-mix(in srgb, ${OP_COLORS[o.kind]} 16%, transparent); color: ${OP_COLORS[o.kind]}">${ICONS[o.kind] || ICONS.pocket}</div>
         <div class="ncc-op-text"><div class="ncc-op-title">${esc(o.label)}</div><div class="ncc-op-sub ncc-mono">${esc(o.detail)}</div></div>
-        <select class="ncc-select" data-tool="${o.id}" aria-label="Tool for ${esc(o.label)}">${choices.map((t) => `<option value="${t.id}" ${t.id === o.tool.id ? 'selected' : ''}>T${N.toolNumber(t, S.numbering)} \u00b7 ${esc(t.name)}</option>`).join('')}</select>
+        <select class="ncc-select" data-tool="${o.role || o.id}" aria-label="Tool for ${esc(o.label)}">${choices.map((t) => `<option value="${t.id}" ${t.id === o.tool.id ? 'selected' : ''}>T${N.toolNumber(t, S.numbering)} \u00b7 ${esc(t.name)}</option>`).join('')}</select>
         <button class="ncc-toggle" type="button" role="switch" aria-checked="${o.enabled}" aria-label="${esc(o.label)}" data-op="${o.id}"></button>
       </div>`;
     }).join('');
@@ -727,7 +749,7 @@ export function mountApp(root, host, engine) {
     // Landscape: list | drawing over Finish + Tools. Portrait: the drawing
     // stays on top and only the list (Finish + Tools at its end) scrolls.
     return `<div class="ncc-plan">
-        <div class="ncc-plan-list" data-keep-scroll="ops"><div class="ncc-card">${partSwitch()}</div><div class="ncc-ops">${rows}</div>${planHints(false)}<div class="ncc-plan-pair-in">${pair}</div></div>
+        <div class="ncc-plan-list" data-keep-scroll="ops"><div class="ncc-card">${partSwitch()}</div>${vbitPickedCard()}<div class="ncc-ops">${rows}</div>${planHints(false)}<div class="ncc-plan-pair-in">${pair}</div></div>
         <div class="ncc-card ncc-viewcard ncc-plan-view"><div data-viewer></div></div>
         <div class="ncc-plan-pair">${pair}</div>
       </div>`;
@@ -765,7 +787,7 @@ export function mountApp(root, host, engine) {
 
   function toolChoices(o) {
     const kinds = o.kind === 'drill' ? ['drill'] : o.kind === 'face' ? ['surfacing', 'flat'] : o.kind === 'finish3d' ? ['ball', 'flat'] : o.kind === 'chamfer' || o.kind === 'vcarve' || o.kind === 'inlayv' ? ['vbit', 'chamfer'] : o.kind === 'thread' ? ['threadmill'] : ['online', 'cutout', 'inside'].includes(o.kind) ? ['flat', 'pen', 'drag knife'] : ['flat'];
-    const list = S.tools.filter((t) => kinds.includes(t.kind) && (o.angle == null || Math.abs(t.angle / 2 - o.angle) <= 1.5)).sort((a, b) => b.diameter - a.diameter);
+    const list = S.tools.filter((t) => kinds.includes(t.kind) && !(t.kind === 'flat' && (t.diameter < 0.5 || /laser|pin\b/i.test(t.name))) && (o.angle == null || Math.abs(t.angle / 2 - o.angle) <= 1.5)).sort((a, b) => b.diameter - a.diameter);
     return list.some((t) => t.id === o.tool.id) ? list : [o.tool, ...list];
   }
 
@@ -790,14 +812,14 @@ export function mountApp(root, host, engine) {
         ${p ? `<div class="ncc-card"><div class="ncc-label">Stock and zero</div>
           <div class="ncc-row-sub" style="margin: 0">Stock <span class="ncc-mono">${L(p.stock.width)} \u00d7 ${L(p.stock.depth)} \u00d7 ${L(p.stock.thickness)}</span> (X \u00d7 Y \u00d7 Z)</div>
           <div class="ncc-row-sub" style="margin: 4px 0 0">X Y zero: ${esc(zeroName(S.job.zero.xy))} of the stock</div>
-          <div class="ncc-row-sub" style="margin: 4px 0 0">Z zero: ${S.job.zero.z === 'bed' ? 'on the bed' : 'on top of the stock'}</div>
+          <div class="ncc-row-sub" style="margin: 4px 0 0">Z zero: ${S.job.inlayPart === 'surface' ? 'on the pocket board\u2019s surface' : S.job.zero.z === 'bed' ? 'on the bed' : 'on top of the stock'}</div>
         </div>` : ''}
         <div class="ncc-card ncc-fill"><div class="ncc-label">Checked</div>${checks()}</div>
         ${S.slow ? `<div class="ncc-hint">${ICONS.info}<span>${esc(S.slow)}</span></div>` : ''}
         <div class="ncc-card">
           <div class="ncc-mono ncc-row-sub" style="margin: 0">${esc(programName())}${r ? ` · ${(r.gcode.split('\n').length - 1).toLocaleString()} lines` : ''}</div>
           <div class="ncc-row" title="Also save each program you load to File Manager › inlays"><div class="ncc-row-text"><div class="ncc-row-title">Save to File Manager</div><div class="ncc-row-sub">${S.saveToFm ? 'Load into ncSender also saves it in inlays.' : 'Off: only loaded.'}</div></div><button class="ncc-toggle" type="button" role="switch" aria-checked="${!!S.saveToFm}" aria-label="Save to File Manager" data-toggle="savefm"></button></div>
-          <button class="ncc-btn muted" type="button" data-act="save-both" ${S.result ? '' : 'disabled'}>Save both programs to File Manager</button>
+          <button class="ncc-btn muted" type="button" data-act="save-both" ${S.result ? '' : 'disabled'}>Save all three programs to File Manager</button>
         </div>
       </div>`;
   }
@@ -1110,11 +1132,12 @@ export function mountApp(root, host, engine) {
     const d = t.dataset;
     if (d.go) return go(+d.go);
     if (d.stockT !== undefined) { if (S.stockT > 0) S.job.stock.thickness = S.stockT; return changed(); }
-    if (d.material) { S.job.inlay[S.job.inlayPart].material = d.material; syncMaterial(); return changed(); }
+    if (d.material) { S.job.inlay[boardOf(S.job.inlayPart)].material = d.material; syncMaterial(); return changed(); }
     if (d.part) return d.part === S.job.inlayPart ? undefined : setPart(d.part);
     if (d.inlayCutout) { S.job.inlay.cutout = d.inlayCutout; return changed(); }
-    if (d.inlayAngle) { S.job.inlay.angle = +d.inlayAngle; return changed(); }
+    if (d.inlayAngle) { S.job.inlay.angle = +d.inlayAngle; delete S.job.toolOverride.vbit; return changed(); } // a new angle asked for: the bit picked before no longer stands
     if (d.act === 'save-both') return saveBoth(t);
+    if (d.act === 'vbit-auto') { delete S.job.toolOverride.vbit; return changed(); }
     if (d.zero) { S.job.zero.xy = d.zero; return changed(); }
     if (d.z) { S.job.zero.z = d.z; savePrefs({ zeroZ: d.z }); return changed(); }
     if (d.finish) { S.job.finish = d.finish; return changed(); }
@@ -1340,7 +1363,7 @@ export function mountApp(root, host, engine) {
   async function saveBoth(btn) {
     btn.disabled = true;
     try {
-      for (const part of ['pocket', 'plug']) {
+      for (const part of ['pocket', 'plug', 'surface']) {
         const r = part === S.job.inlayPart && S.result ? S.result : await engine('plan', {
           tools: S.tools, job: { ...S.job, units: S.units, inlayPart: part }, limits: S.limits, paths: true,
           gcodeOptions: { name: `${S.fileName} - ${part}`, numbering: S.numbering, safeZHeightMm: S.safeZ, safeZCommand: S.safeZCommand },
@@ -1350,7 +1373,7 @@ export function mountApp(root, host, engine) {
         const saved = await api.post('/api/gcode-files/file/save', { path, content: r.gcode });
         if (!saved.ok) throw new Error(`save failed (${saved.status})`);
       }
-      flash('Saved both programs to File Manager › inlays.');
+      flash('Saved all three programs to File Manager › inlays.');
     } catch (e) {
       flash(`Couldn’t save: ${e.message || e}`);
     }

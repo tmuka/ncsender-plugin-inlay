@@ -7,7 +7,9 @@ import { INLAY_DEFAULTS } from '../src/core/inlay.js';
 const k60 = Math.tan(Math.PI / 6);
 const L = (v) => `${Math.round(v * 100) / 100} mm`;
 const inch = (v) => `${Math.round((v / 25.4) * 1000) / 1000} in`;
-const settings = (over = {}) => ({ ...INLAY_DEFAULTS, ...over, pocket: { ...INLAY_DEFAULTS.pocket, ...over.pocket }, plug: { ...INLAY_DEFAULTS.plug, ...over.plug } });
+// The earlier defaults (glue gap 0.2, extra 1, 6 mm boards) keep these numbers; the new ones are checked below
+const OLD = { gap: 0.2, extra: 1, pocket: { thickness: 6 }, plug: { thickness: 6 } };
+const settings = (over = {}) => ({ ...INLAY_DEFAULTS, ...OLD, ...over, pocket: { ...INLAY_DEFAULTS.pocket, ...OLD.pocket, ...over.pocket }, plug: { ...INLAY_DEFAULTS.plug, ...OLD.plug, ...over.plug } });
 
 test('section: the defaults give the plug 2.8 mm of wall, 1 mm of foot, 2.2 mm of backing', () => {
   const g = sectionGeometry(settings(), k60);
@@ -47,8 +49,8 @@ test('section: odd settings are held to something drawable, and the issues say s
 
 test('section drawing: labels carry the settings in the user\'s units, and follow them', () => {
   const a = renderSection(settings(), k60, L), b = renderSection(settings({ depth: 4, extra: 2, pad: 3 }), k60, L);
-  for (const t of ['3 mm deep', '1 mm proud', '0.2 mm gap', '6 mm lip', '60° V']) assert.ok(a.includes(t), t);
-  for (const t of ['4 mm deep', '2 mm proud', '3 mm lip']) assert.ok(b.includes(t), t);
+  for (const t of ['3 mm deep', '1 mm surface', '0.2 mm glue gap', '6 mm lip', '60° V', 'plug depth 2.8 mm']) assert.ok(a.includes(t), t);
+  for (const t of ['4 mm deep', '2 mm surface', '3 mm lip']) assert.ok(b.includes(t), t);
   assert.ok(renderSection(settings(), k60, inch).includes('0.118 in deep'));
   assert.ok(renderSection(settings({ angle: 90 }), 1, L).includes('90° V'));
 });
@@ -60,9 +62,9 @@ test('section drawing: the cut-out and tabs show; a lip of 0 and no extra drop t
   const free = renderSection(settings({ cutout: 'free' }), k60, L);
   assert.ok(free.includes('ncc-fig-path') && !free.includes('ncc-fig-tab'));
   const pills = (svg) => [...svg.matchAll(/pill-text">([^<]*)</g)].map((m) => m[1]);
-  assert.ok(pills(renderSection(settings(), k60, L)).some((t) => /lip/.test(t)) && pills(renderSection(settings(), k60, L)).some((t) => /proud/.test(t)));
+  assert.ok(pills(renderSection(settings(), k60, L)).some((t) => /lip/.test(t)) && pills(renderSection(settings(), k60, L)).some((t) => /surface/.test(t)));
   const bare = pills(renderSection(settings({ pad: 0, extra: 0 }), k60, L));
-  assert.ok(!bare.some((t) => /lip|proud/.test(t)), bare.join(' | '));
+  assert.ok(!bare.some((t) => /lip|surface/.test(t)), bare.join(' | '));
 });
 
 test('section drawing: each board looks like its material; the same material goes darker for the plug', () => {
@@ -75,4 +77,13 @@ test('section drawing: each board looks like its material; the same material goe
   // Plastic looks like plastic and has no grain
   assert.ok(!renderSection(settings({ pocket: { material: 'acrylic' }, plug: { material: 'acrylic' } }), k60, L).includes('clip-path'));
   assert.ok(renderSection(settings({ pocket: { material: 'hardwood' } }), k60, L).includes('clip-path'), 'wood has grain');
+});
+
+test('defaults follow the Cutting It Close guide: glue gap 0.02", surface gap 0.1", a 0.6" plug board', () => {
+  assert.ok(Math.abs(INLAY_DEFAULTS.gap - 0.5) < 0.05 && Math.abs(INLAY_DEFAULTS.extra - 2.5) < 0.05);
+  assert.ok(Math.abs(INLAY_DEFAULTS.plug.thickness - 15) < 0.5 && INLAY_DEFAULTS.pocket.thickness > 15);
+  const g = sectionGeometry(INLAY_DEFAULTS, k60);
+  assert.ok(Math.abs(g.db - 2.5) < 1e-9, 'plug depth = pocket depth less the glue gap');
+  assert.ok(g.backing > 9, 'the plug board leaves plenty behind the lip');
+  assert.deepEqual(g.issues, [], 'no warning with the defaults');
 });
