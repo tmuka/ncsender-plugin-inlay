@@ -21,8 +21,7 @@ options.push(['Plug and pocket, in section', frame('#1971c2', `<g transform="tra
   <polygon points="80,270 168,270 208,330 304,330 344,270 432,270 432,410 80,410" fill="${WALNUT}"/>
   <polygon points="80,270 168,270 208,330 304,330 344,270 432,270 432,284 336,284 296,344 216,344 176,284 80,284" fill="${WALNUT2}" opacity=".55"/>
   <rect x="168" y="120" width="176" height="26" fill="${MAPLE}"/>
-  <polygon points="168,146 344,146 304,206 208,206" fill="${MAPLE}"/>
-  <path d="M256 222v34M240 242l16 16 16-16" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></g>`)]);
+  <polygon points="168,146 344,146 304,206 208,206" fill="${MAPLE}"/></g>`)]);
 
 // 2. Positive and negative: an E in each wood
 options.push(['Two woods, one E', frame('#2f9e44', `
