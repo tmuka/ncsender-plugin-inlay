@@ -132,13 +132,22 @@ files and do it the same way. (The same block would let ncCut2D reopen a drawing
 ## Known limits (prototype)
 
 - **Narrow places.** A V-bit pocket d deep needs shapes wider than 2 d k (3.5 mm for 3 mm deep, 60 degrees): narrower
-  parts are dropped from both parts (warned). And the floor needs an end mill small enough to enter: a stroke
-  slightly over 2 d k leaves a floor strip narrower than the bit, which stays a ridge and the plug will not seat.
-  The planner picks the smallest end mill when none is clean and warns. Real inlay software V-carves such places
-  to a shallower depth (a medial-axis pass); that is the next big piece.
-- **Two end mills.** One flat bit clears each area. A big bit for the bulk and a small one for the corners and narrow
-  places (ncCut2D's `corners` op does this for 3D) would cut run time a lot: the plug's background took 5 min
-  with a 1/8" bit in the harness.
+  parts are dropped from both parts (warned). Real inlay software V-carves such strokes shallower; not built.
+- **Where the end mill can't reach** (2026-12-16, the user's TONY plug: webs between letters held it up). The V-bit
+  clears it (`inlayrest`): rings in from the edge of what the end mill left. Pocket: tip at depth d, rings at most
+  1.8 g k apart, so the floor between them is below the plug's face. Plug: tip at db + (distance from the foot B -
+  0.05) / k, no deeper than dm: as deep as it goes without touching the plug's wall (0.05 mm clear for runout),
+  which takes everything outside the foot down to the pocket board's surface or lower. Tested by simulating and
+  seating close letters, an L and an E; the pass never cuts inside the foot (to the 0.1 mm grid).
+  The end mill is then the biggest that leaves no more than 1 % of the area beyond what the smallest would leave
+  (no longer: the smallest whenever any corner is left; on big curved drawings that was always, from rounding).
+- **Waste is cut hard.** The plug's cleared floor and its cut-out are waste (the Surface program takes them off):
+  Fast feeds and steps, no finishing pass. A tip offers a wider lip when that lets a bigger end mill clear around
+  the plug at least 20 % and 20 s faster (times from the toolpaths), with a "Use it" button.
+- **Two end mills** (not built). A big bit for the bulk and a small one for what it leaves, before the V-bit, would
+  help with an ATC. ncSender has no "this machine has an ATC" setting we can read yet; to decide.
+- **Plugs as separate pieces for AutoFit** (not built): with the cut-out on, each piece could be its own program so
+  AutoFit (siganberg's, one program per part) packs them on the plug board. To decide.
 - The plug's lip and optional cut-out (2026-12-16, asked for by the user after trying test.1 on the Pi).
 - Straight-bit inlays, the assembled preview and a Load that loads both: below.
 

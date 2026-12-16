@@ -671,6 +671,18 @@ function onLine(path, lines, fd, zTop, zBottom) {
 // A V-bit along each loop at one depth, the way it goes (an inlay's wall: the
 // tip on the outline, its cone cutting the slope above). Ramps in along the
 // loop, then a lap at depth. Nothing else is cut with it, so one pass.
+// The V-bit through what the end mill left: each ring with its own depth at each point ([x, y, z])
+function vRest(path, loops, fd, zTop) {
+  for (const pts of nearestFirst(loops.map((l) => [l]), path.at).map((g) => g[0])) {
+    const [x0, y0, z0] = pts[0];
+    path.goTo(x0, y0, zTop);
+    path.feed(x0, y0, z0, fd.plunge);
+    for (const [x, y, z] of pts.slice(1)) path.feed(x, y, z, fd.feed);
+    path.feed(x0, y0, z0, fd.feed);
+    path.retract();
+  }
+}
+
 function vContour(path, loops, fd, zTop, zBottom) {
   for (const pts of nearestFirst(loops.map((l) => [l]), path.at).map((g) => g[0])) {
     const loop = new Loop(pts);
@@ -1065,8 +1077,9 @@ export function toolpaths(p) {
       case 'pocket': case 'step':
         // Each separate area (each hole) to full depth before the next
         for (const area of nearestFirst(C.regions(op.region), path.at)) {
-          pocket(path, area, r, fd, zTop, op.zBottom, allowance);
-          if (allowance > 0) finishWalls(path, area, r, fd, zTop, op.zBottom, maxFinish);
+          const allow = op.rough ? 0 : allowance; // waste: no finishing pass
+          pocket(path, area, r, fd, zTop, op.zBottom, allow);
+          if (allow > 0) finishWalls(path, area, r, fd, zTop, op.zBottom, maxFinish);
         }
         break;
       case 'corners': {
@@ -1117,10 +1130,11 @@ export function toolpaths(p) {
       case 'drill': drill(path, op.centers, fd, zTop, op.zBottom, op.tool.diameter); break;
       case 'thread': threads(path, op, fd, p.job.finish); break;
       // Tabs only where the cut goes through (op.tabs false: none)
-      case 'cutout': cutout(path, op.region, r, fd, zTop, op.zBottom, op.tabs === false ? { ...p.job, tabs: { ...p.job.tabs, enabled: false } } : p.job, allowance); break;
+      case 'cutout': cutout(path, op.region, r, fd, zTop, op.zBottom, op.tabs === false ? { ...p.job, tabs: { ...p.job.tabs, enabled: false } } : p.job, op.rough ? 0 : allowance); break;
       case 'inside': insideProfile(path, op.loops, r, fd, zTop, op.zBottom, p.job, allowance, op.tabs); break;
       case 'online': case 'vcarve': onLine(path, op.lines, fd, zTop, op.zBottom); break;
       case 'inlayv': vContour(path, op.loops, fd, zTop, op.zBottom); break;
+      case 'inlayrest': vRest(path, op.loops, fd, zTop); break;
       // Edges on the model's top stand on any stock left above it (no
       // facing): the same outline, higher (the cut-out and pockets went
       // through it), so the pass moves up with them

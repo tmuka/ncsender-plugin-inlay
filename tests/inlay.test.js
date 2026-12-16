@@ -24,7 +24,9 @@ test('inlay: each part is a flat clearing and a V-bit pass, with the same V-bit'
   assert.deepEqual(plug.ops.map((o) => o.kind), ['pocket', 'inlayv']);
   assert.equal(pocket.ops[1].tool.id, plug.ops[1].tool.id, 'both parts cut the same V angle');
   assert.equal(pocket.ops[1].tool.kind, 'vbit');
-  assert.equal(pocket.warnings.length + plug.warnings.length, 0);
+  // (a tip for a wider lip is not a problem)
+  const problems = (w) => w.filter((x) => x.kind !== 'lip');
+  assert.equal(problems(pocket.warnings).length + problems(plug.warnings).length, 0);
   // Pocket: the floor and the wall both d deep (3 mm)
   assert.ok(Math.abs(pocket.ops[0].zBottom - 3) < 1e-9 && Math.abs(pocket.ops[1].zBottom - 3) < 1e-9);
   // Plug: the wall d - g (2.8), the cleared background d - g + e (3.8)
@@ -122,36 +124,66 @@ test('inlay: the plug seats in the pocket (a ring: a round wall and a counter)',
   // The grid is 0.1 mm: a wall's height is good to about a cell's run
   assert.ok(r.worst <= 0.15, `worst overlap ${r.worst.toFixed(3)} mm`);
   assert.equal(r.over, 0);
-  assert.equal(r.warnings.length, 0);
+  assert.equal(r.warnings.filter((w) => w.kind !== 'lip').length, 0);
   // Over the pocket floor the plug's face sits g = 0.2 mm up
   assert.ok(Math.abs(r.gap - 0.2) < 0.02, `gap ${r.gap}`);
 });
 
-test('inlay: an L: its inside corner binds with the 1/8" end mill (warned), and does not with a 1 mm one', () => {
+test('inlay: an L: the V-bit clears the corners the 1/8" end mill can\'t reach, so the plug seats with it (no warning)', () => {
   const a = ell();
-  // The end mill can't reach the plug's inside corner: a little wood is left there, up to
-  // 0.7 mm into where the pocket's own corner stands. The plan says so.
-  const coarse = fit(a, 0.1);
-  assert.ok(coarse.warnings.some((w) => w.kind === 'corners'), 'a warning that corners are left rounded');
-  assert.ok(coarse.worst > 0.3 && coarse.worst < 0.8, `worst overlap ${coarse.worst.toFixed(3)} mm`);
-  assert.ok(coarse.over / coarse.n < 0.003, `${coarse.over} of ${coarse.n} points over`);
-  // With a 1 mm end mill the corners clear: the plug fits to the grid's accuracy
+  // The end mill leaves the pocket floor's sharp corners and the wedge outside the plug's inside corner;
+  // the V-bit takes both, as deep as it may, so nothing stands proud and the plug seats
+  const r = fit(a, 0.1);
+  assert.ok(r.worst <= 0.2, `worst overlap ${r.worst.toFixed(3)} mm`);
+  assert.equal(r.over, 0);
+  assert.ok(!r.warnings.some((w) => w.kind === 'corners'), r.warnings.map((w) => w.text).join(' | '));
+  for (const part of ['pocket', 'plug']) {
+    const p = N.planInlay(a, tools, jobOf(a), part), rest = p.ops.find((o) => o.kind === 'inlayrest');
+    assert.ok(rest, `${part}: a V-bit pass through what the end mill left`);
+    assert.equal(rest.tool.id, p.ops.find((o) => o.kind === 'inlayv').tool.id, 'with the same V-bit: no tool change');
+  }
+  // With a 1 mm end mill the corners clear too
   const kit = N.normalizeTools([...LIBRARY, { id: 9, toolId: 9, name: '1 mm Flat', type: 'flat', diameter: 1, dimensions: { flute_length: 6 } }]);
   const fine = fit(a, 0.1, jobOf(a), kit);
   assert.ok(fine.worst <= 0.2, `worst overlap ${fine.worst.toFixed(3)} mm`);
-  assert.ok(!fine.warnings.some((w) => w.kind === 'corners'));
 });
 
-test('inlay: a narrow floor strip the end mill cannot enter is warned about (an E with a 6 mm middle arm)', () => {
+test('inlay: a narrow floor strip the end mill cannot enter is cleared by the V-bit, and the plug seats (an E with a 6 mm middle arm)', () => {
   const E = [[0, 0], [26, 0], [26, 8], [8, 8], [8, 18], [22, 18], [22, 24], [8, 24], [8, 32], [26, 32], [26, 40], [0, 40]];
   const a = analyse([lwpoly('A', E, true)]);
   // 3 mm deep, 60 degrees: the arm's floor is 6 - 2 x 1.73 = 2.5 mm wide, under the 1/8" bit
   const p = N.planInlay(a, tools, jobOf(a), 'pocket');
-  const w = p.warnings.find((x) => x.kind === 'corners');
-  assert.ok(w && /can't reach/.test(w.text) && /won't seat/.test(w.text), w?.text);
-  // A shallower pocket (2 mm: the floor 3.7 mm wide) lets the 1/8" bit in
-  const shallow = N.planInlay(a, tools, jobOf(a, { depth: 2 }), 'pocket');
-  assert.ok(!shallow.warnings.some((x) => /can't reach/.test(x.text)), shallow.warnings.map((x) => x.text).join(' | '));
+  assert.ok(p.ops.some((o) => o.kind === 'inlayrest'));
+  assert.ok(!p.warnings.some((x) => x.kind === 'corners'), p.warnings.map((x) => x.text).join(' | '));
+  const r = fit(a, 0.1);
+  assert.ok(r.worst <= 0.2, `worst overlap ${r.worst.toFixed(3)} mm`);
+  assert.equal(r.over, 0);
+});
+
+test('inlay: letters close together: the V-bit clears the gaps between them on the plug, so it sits flush, and never touches the plug itself', () => {
+  // Two bars 1.5 mm apart and an L 1 mm from the second: the 1/8" end mill gets into neither gap
+  const a = analyse([lwpoly('A', [[0, 0], [8, 0], [8, 30], [0, 30]], true), lwpoly('A', [[9.5, 0], [17.5, 0], [17.5, 30], [9.5, 30]], true),
+    lwpoly('A', [[18.5, 0], [40, 0], [40, 8], [26.5, 8], [26.5, 30], [18.5, 30]], true)]);
+  const r = fit(a, 0.1);
+  assert.ok(r.worst <= 0.2, `worst overlap ${r.worst.toFixed(3)} mm`);
+  assert.equal(r.over, 0);
+  // Without the pass the wood between the letters holds the plug up
+  const plan = N.planInlay(a, tools, jobOf(a), 'plug');
+  const rest = plan.ops.find((o) => o.kind === 'inlayrest');
+  assert.ok(rest);
+  const without = fit(a, 0.1, { ...jobOf(a), disabled: { [rest.id]: true } });
+  assert.ok(without.worst > 0.4, `without it: ${without.worst.toFixed(3)} mm`);
+  // Inside the plug's foot, the plug is the same with the pass and without it
+  const hmOf = (job) => N.simulate(N.toolpaths(N.planInlay(a, tools, job, 'plug')), 0.1).hm;
+  const h1 = hmOf(jobOf(a)), h0 = hmOf({ ...jobOf(a), disabled: { [rest.id]: true } });
+  const inner = N.clip.offset(plan.inlay.shapes.B, -0.15);
+  let worse = 0;
+  for (let j = 0; j < h1.ny; j++) for (let i = 0; i < h1.nx; i++) {
+    const x = h1.x0 + i * h1.cell, y = h1.y0 + j * h1.cell;
+    // (on the simulation's 0.1 mm grid a cell counts half its diagonal nearer: 0.12 mm on a 60 degree slope)
+    if (inArea([x, y], inner) && h1.h[j * h1.nx + i] < h0.h[j * h0.nx + i] - 0.1) worse++;
+  }
+  assert.equal(worse, 0, `${worse} points inside the foot cut deeper by the pass`);
 });
 
 test('inlay: the plug can be cut out through its lip, with or without tabs', () => {
@@ -213,7 +245,7 @@ test('inlay: with the guide\'s defaults (glue gap 0.5, surface gap 2.5) the plan
   const a = ring(), job = { ...N.defaultJob(a, 6), inlay: {} };
   for (const part of ['pocket', 'plug']) {
     const p = N.planInlay(a, tools, job, part);
-    assert.deepEqual(p.warnings, [], part);
+    assert.deepEqual(p.warnings.filter((w) => w.kind !== 'lip'), [], part);
   }
   const plug = N.planInlay(a, tools, job, 'plug');
   assert.ok(Math.abs(plug.ops[1].zBottom - (15 - 2.5)) < 1e-9, 'the V wall: pocket depth less the glue gap');
@@ -340,4 +372,41 @@ test('inlay: the cut-out is on the V-bit\'s path, so the plug mates into the poc
   // Not cut out, the lip stays
   const off = N.planInlay(a, tools, jobOf(a, { cutout: 'off', pad: 6 }), 'plug');
   assert.ok(!off.ops.some((o) => o.kind === 'cutout'));
+});
+
+test('inlay: a wider lip is suggested when it lets a bigger end mill clear around the plug faster, and taking it does that', () => {
+  const a = analyse([circle('A', 60, 60, 55), circle('A', 60, 60, 20)]);
+  const job = (pad) => ({ ...N.defaultJob(a, 6), inlay: { pad } });
+  const narrow = N.planInlay(a, tools, job(6), 'plug');
+  assert.equal(narrow.ops.find((o) => o.role === 'clear').tool.name, '1/8" Flat End Mill');
+  const tip = narrow.warnings.find((w) => w.kind === 'lip');
+  assert.ok(tip && tip.pad === 7 && /1\/4" Flat End Mill/.test(tip.text), tip?.text);
+  // Taken: the 1/4" bit clears, in well under the time, and nothing more is suggested
+  const wide = N.planInlay(a, tools, job(tip.pad), 'plug');
+  assert.equal(wide.ops.find((o) => o.role === 'clear').tool.name, '1/4" Flat End Mill');
+  assert.ok(!wide.warnings.some((w) => w.kind === 'lip'));
+  const secs = (p) => { const t = N.toolpaths(p); N.runTime(t); return t.ops.find((o) => o.role === 'clear').seconds; };
+  assert.ok(secs(wide) < secs(narrow) * 0.5, `${secs(wide)} vs ${secs(narrow)}`);
+  // A picked clearing bit is the user's: no tip then
+  const picked = N.planInlay(a, tools, { ...job(6), toolOverride: { clear: tools.find((t) => t.name === '1/8" Flat End Mill').id } }, 'plug');
+  assert.ok(!picked.warnings.some((w) => w.kind === 'lip'));
+});
+
+test('inlay: the plug\'s waste (the cleared floor and the cut-out) is cut with Fast settings and no finishing pass; the pocket is not', () => {
+  const a = ring();
+  const plug = N.planInlay(a, tools, jobOf(a, { cutout: 'free' }), 'plug'), pocket = N.planInlay(a, tools, jobOf(a), 'pocket');
+  const fast = (o) => N.feeds(o.tool, plug.job.material, 'fast', {}).feed;
+  for (const o of plug.ops.filter((x) => x.role === 'clear' || x.role === 'cutout')) {
+    assert.ok(o.rough, o.id);
+    assert.equal(o.feeds.feed, fast(o), o.id);
+  }
+  const pc = pocket.ops.find((o) => o.role === 'clear');
+  assert.ok(!pc.rough);
+  assert.equal(pc.feeds.feed, N.feeds(pc.tool, pocket.job.material, pocket.job.finish, {}).feed);
+  // No finishing pass, and Fast's feeds and steps: quicker than the same ops at Balanced with their finishing pass
+  const secsOf = (p) => { const t = N.toolpaths(p); N.runTime(t); return Object.fromEntries(t.ops.map((o) => [o.role, o.seconds])); };
+  const rough = secsOf(plug);
+  const balanced = secsOf({ ...plug, ops: plug.ops.map((o) => ({ ...o, rough: false, feeds: N.feeds(o.tool, plug.job.material, 'balanced', {}) })) });
+  assert.ok(rough.clear < balanced.clear, `clear ${rough.clear} vs ${balanced.clear}`);
+  assert.ok(rough.cutout < balanced.cutout, `cut-out ${rough.cutout} vs ${balanced.cutout}`);
 });

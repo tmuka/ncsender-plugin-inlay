@@ -607,7 +607,7 @@ export function mountApp(root, host, engine) {
         ${field('depth', 'Pocket depth', 'How deep the pocket goes. A V-bit this deep must be wide enough.')}
         ${field('gap', 'Glue gap', 'The plug sits this far above the pocket floor: room for glue, and it never bottoms out. The plug\u2019s V wall is the pocket depth less this.')}
         ${field('extra', 'Surface gap', 'The plug\u2019s backing stands this far above the pocket board, so glue doesn\u2019t bond them there. Surface it flush after gluing.')}
-        ${field('pad', 'Lip round the plug', 'The floor is cleared this far past the plug\u2019s foot (at least 3 mm, and wider than the cutter). Cut out, the plug is cut along its foot with no lip, so it mates into the pocket as it is; not cut out, the lip stays in the board for you to saw or flush-trim.')}
+        ${field('pad', 'Lip around the plug', 'The floor is cleared this far past the plug\u2019s foot (at least 3 mm, and wider than the cutter). Cut out, the plug is cut along its foot with no lip, so it mates into the pocket as it is; not cut out, the lip stays in the board for you to saw or flush-trim.')}
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Cut the plug out</div><div class="ncc-row-sub">${{ off: 'No: the lip stays in the board (saw or trim it yourself).', free: 'Along the plug\u2019s foot (the V-bit\u2019s path), so it mates into the pocket as cut.', tabs: 'Along the plug\u2019s foot, leaving 4 tabs to snap or saw.' }[i.cutout] || ''}</div></div>
           <div class="ncc-seg" role="group" aria-label="Cut the plug out">${[['off', 'No'], ['free', 'Cut out'], ['tabs', 'With tabs']].map(([v, l]) => `<button type="button" class="${i.cutout === v ? 'sel' : ''}" data-inlay-cutout="${v}">${l}</button>`).join('')}</div></div>
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">V-bit angle</div><div class="ncc-row-sub">${vbitNote()}</div></div>
@@ -643,7 +643,7 @@ export function mountApp(root, host, engine) {
   function planHints() {
     const slow = S.slow ? `<div class="ncc-hint">${ICONS.info}<span>${esc(S.slow)}</span></div>` : '';
     if (!S.plan) return slow;
-    return slow + S.plan.warnings.map((x) => `<div class="ncc-hint ${x.kind === 'notool' ? 'bad' : ''}">${x.kind === 'notool' ? ICONS.warn : ICONS.info}<span>${esc(x.text)}</span></div>`).join('');
+    return slow + S.plan.warnings.map((x) => `<div class="ncc-hint ${x.kind === 'notool' ? 'bad' : ''}">${x.kind === 'notool' ? ICONS.warn : ICONS.info}<span>${esc(x.text)}${x.kind === 'lip' ? ` <button type="button" class="ncc-link" data-lip="${x.pad}">Use it</button>` : ''}</span></div>`).join('');
   }
 
   let shownPart = null;
@@ -1127,6 +1127,15 @@ export function mountApp(root, host, engine) {
     if (field.endsWith('.thickness')) return root.querySelector(`input[data-inlay="${field}"]`);
     return root.querySelector(`input[data-inlay="${field}"]`);
   };
+  // A wider lip, as the plan suggests: a bigger end mill clears around the plug, faster
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest?.('[data-lip]');
+    if (!b) return;
+    const v = parseFloat(b.dataset.lip);
+    if (!(v > 0)) return;
+    S.job.inlay.pad = v;
+    changed();
+  });
   root.addEventListener('click', (e) => {
     const sec = e.target.closest?.('[data-section]');
     if (!sec) return;
