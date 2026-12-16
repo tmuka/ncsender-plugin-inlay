@@ -12,7 +12,7 @@ const f = (v) => v.toFixed(1);
 // Geometry in a 512 square: the pieces touch all four sides
 const W = 512;
 // The outer corners follow the earlier icons' rounded square: a 512 field with corner radius 110, here inset 2 px
-const M = 2, R = 108;
+const M = 4, R = 106;
 const SLAB = { x0: M, x1: W - M, y0: M, y1: 118 };         // the plug's backing slab
 const BOARD = { x0: M, x1: W - M, y0: 166, y1: W - M };    // the maple board
 const SLOPE = 66 / 256;                                    // the pocket's wall: run per depth
@@ -25,7 +25,8 @@ const plugPts = [[L(112), 112], [R_(112), 112], [R_(PLUG_BOTTOM), PLUG_BOTTOM], 
 const plugPath = `M${plugPts.map(([x, y]) => `${f(x)} ${f(y)}`).join('L')}Z`;
 const boardPath = `M${BOARD.x0} ${BOARD.y0 + 6}A6 6 0 0 1 ${BOARD.x0 + 6} ${BOARD.y0}L${f(L(BOARD.y0))} ${BOARD.y0}L${f(L(FLOOR))} ${FLOOR}L${f(R_(FLOOR))} ${FLOOR}L${f(R_(BOARD.y0))} ${BOARD.y0}L${BOARD.x1 - 6} ${BOARD.y0}A6 6 0 0 1 ${BOARD.x1} ${BOARD.y0 + 6}L${BOARD.x1} ${BOARD.y1 - R}A${R} ${R} 0 0 1 ${BOARD.x1 - R} ${BOARD.y1}L${BOARD.x0 + R} ${BOARD.y1}A${R} ${R} 0 0 1 ${BOARD.x0} ${BOARD.y1 - R}Z`;
 
-const WALNUT = { tones: ['#5a3f2e', '#6b4a35', '#4b3224', '#7a5640', '#533828', '#644432', '#58402f'], dark: '#2c1a10', light: '#9a7254' };
+// A medium walnut: the earlier dark one sank into a dark launcher
+const WALNUT = { tones: ['#80593f', '#8f6648', '#74503a', '#9a7050', '#7a553d', '#896248', '#7e5a42'], dark: '#3a2316', light: '#c29672' };
 const MAPLE = { tones: ['#f2dcae', '#ecd29a', '#f6e4bd', '#e8cd96', '#f0d8a6', '#efd9a8'], dark: '#bf9d62', light: '#fff4d6' };
 
 // Glued strips across a box, each with fine wavy grain lines
@@ -55,8 +56,10 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${W}" wid
 <defs><linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".16"/></linearGradient></defs>
 ${wood('cb', boardPath, { x0: BOARD.x0, x1: BOARD.x1, y0: BOARD.y0, y1: BOARD.y1 }, MAPLE, 26)}
 <path d="${boardPath}" fill="none" stroke="#6b4f1f" stroke-opacity=".55" stroke-width="2.4" stroke-linejoin="round"/>
+<path d="${plugPath}" fill="none" stroke="#f3dfb2" stroke-opacity=".9" stroke-width="6" stroke-linejoin="round"/>
 ${wood('cp', plugPath, { x0: 90, x1: 422, y0: 108, y1: PLUG_BOTTOM }, WALNUT, 24)}
 <path d="${plugPath}" fill="none" stroke="#1d0f08" stroke-opacity=".7" stroke-width="2.4" stroke-linejoin="round"/>
+<path d="${slabPath}" fill="none" stroke="#f3dfb2" stroke-opacity=".9" stroke-width="6" stroke-linejoin="round"/>
 ${wood('cs', slabPath, { x0: SLAB.x0, x1: SLAB.x1, y0: SLAB.y0, y1: SLAB.y1 }, WALNUT, 28)}
 <path d="${slabPath}" fill="none" stroke="#1d0f08" stroke-opacity=".7" stroke-width="2.4" stroke-linejoin="round"/>
 </svg>`;
