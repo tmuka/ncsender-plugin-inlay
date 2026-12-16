@@ -44,9 +44,10 @@ function grain(id, pts, x, y, w, h, material, ink) {
   return `<g pointer-events="none"><clipPath id="${id}"><polygon points="${pts}"/></clipPath><g clip-path="url(#${id})" fill="${ink}">${out}</g></g>`;
 }
 
-const pill = (x, y, text, { rotate = false, muted = false } = {}) => {
+// field: the setting the value is typed in; a click on the pill goes to it (as QuickCut's dimensions)
+const pill = (x, y, text, { rotate = false, muted = false, field = null } = {}) => {
   const w = String(text).length * 7.4 + 20;
-  return `<g transform="translate(${f(x)} ${f(y)})${rotate ? ' rotate(-90)' : ''}"><rect x="${f(-w / 2)}" y="-11" width="${f(w)}" height="22" rx="11" class="ncc-fig-pill${muted ? ' ncc-fig-pill--muted' : ''}"/><text y="4" class="ncc-fig-pill-text">${text}</text></g>`;
+  return `<g transform="translate(${f(x)} ${f(y)})${rotate ? ' rotate(-90)' : ''}"${field ? ` class="ncc-dim" data-field="${field}"` : ''}><title>${field ? 'Click to change it' : ''}</title><rect x="${f(-w / 2)}" y="-11" width="${f(w)}" height="22" rx="11" class="ncc-fig-pill${muted ? ' ncc-fig-pill--muted' : ''}"/><text y="4" class="ncc-fig-pill-text">${text}</text></g>`;
 };
 
 // k: the V-bit's wall run per depth; L: mm -> text in the user's units ("3 mm", "0.12 in")
@@ -76,14 +77,14 @@ export function renderSection(inlay, k, L) {
 
   // Dimensions: a vertical one (x px, from y1 px to y2 px, text), with extension stubs from `from` px
   // beside: the pill sits horizontally to the right of the line (short dimensions that would crowd)
-  const dimV = (x, y1, y2, text, fromL, fromR, beside = false) =>
+  const dimV = (x, y1, y2, text, fromL, fromR, beside = false, field = null) =>
     `<line x1="${f(fromL[0])}" y1="${f(y1)}" x2="${f(x + (fromL[0] < x ? -4 : 4))}" y2="${f(y1)}" class="ncc-fig-ext"/>` +
     `<line x1="${f(fromR[0])}" y1="${f(y2)}" x2="${f(x + (fromR[0] < x ? -4 : 4))}" y2="${f(y2)}" class="ncc-fig-ext"/>` +
     // Arrowheads only where there is room for them: a 0.2 mm gap is a line
     (Math.abs(y2 - y1) > 16
       ? `<line x1="${f(x)}" y1="${f(y1 + 1)}" x2="${f(x)}" y2="${f(y2 - 1)}" class="ncc-fig-dim" marker-start="url(#${id}a)" marker-end="url(#${id}a)"/>`
       : `<line x1="${f(x)}" y1="${f(y1)}" x2="${f(x)}" y2="${f(y2)}" class="ncc-fig-dim"/>`) +
-    (beside ? pill(x + 10 + (String(text).length * 7.4 + 20) / 2, (y1 + y2) / 2, text) : pill(x, (y1 + y2) / 2, text, { rotate: true }));
+    (beside ? pill(x + 10 + (String(text).length * 7.4 + 20) / 2, (y1 + y2) / 2, text, { field }) : pill(x, (y1 + y2) / 2, text, { rotate: true, field }));
 
   const parts = [];
   parts.push(`<defs>
@@ -91,7 +92,7 @@ export function renderSection(inlay, k, L) {
     <linearGradient id="${id}p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${pTop}"/><stop offset="1" stop-color="${pBot}"/></linearGradient>
     <marker id="${id}a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" class="ncc-fig-accent-fill"/></marker>
   </defs>`);
-  parts.push(`<text x="${VW / 2}" y="22" class="ncc-fig-cap">Fitted · pocket and plug, in section</text>`);
+  parts.push(`<text x="${VW / 2}" y="17" class="ncc-fig-cap">Fitted · pocket and plug, in section</text>`);
   // The pocket board and the plug
   parts.push(`<polygon points="${P(g.board)}" fill="url(#${id}b)" class="ncc-fig-edge"/>` + grain(`${id}gb`, P(g.board), lx, surfY, rx - lx, Y(g.Tp) - surfY, bm, bl[4]));
   parts.push(`<polygon points="${P(gap)}" class="ncc-fig-gap"/>`);
@@ -109,22 +110,23 @@ export function renderSection(inlay, k, L) {
   }
   // Dimensions
   const dxL = lx - 40, dxR = rx + 24;
-  parts.push(dimV(dxL, surfY, floorY, `${L(g.d)} deep`, [lx], [X(g.d * k)]));
-  if (g.e > 0.001) parts.push(dimV(dxR, Y(-g.e), surfY, `${L(g.e)} surface`, [X(g.W0 + g.lip), 0], [rx, 0], true));
-  parts.push(dimV(dxR, faceY, floorY, `${L(g.g)} glue gap`, [X(g.W0 - g.db * k), 0], [X(g.W0 - g.d * k), 0], true));
+  parts.push(dimV(dxL, surfY, floorY, `${L(g.d)} deep`, [lx], [X(g.d * k)], false, 'depth'));
+  if (g.e > 0.001) parts.push(dimV(dxR, Y(-g.e), surfY, `${L(g.e)} surface`, [X(g.W0 + g.lip), 0], [rx, 0], true, 'extra'));
+  parts.push(dimV(dxR, faceY, floorY, `${L(g.g)} glue gap`, [X(g.W0 - g.db * k), 0], [X(g.W0 - g.d * k), 0], true, 'gap'));
   // The wall's angle, on the wood beside the left wall
-  parts.push(pill((X(g.d * k / 2) + lx) / 2 + 6, (surfY + floorY) / 2, `${Math.round((2 * Math.atan(k) * 180) / Math.PI)}° V`, { muted: true }));
+  parts.push(pill((X(g.d * k / 2) + lx) / 2 + 6, (surfY + floorY) / 2, `${Math.round((2 * Math.atan(k) * 180) / Math.PI)}° V`, { muted: true, field: 'angle' }));
   // The lip: across the end of the backing slab
   if (g.lip > 0.001) {
     const yy = Y(top) - 14;
     parts.push(`<line x1="${f(R0)}" y1="${f(Y(top) - 3)}" x2="${f(R0)}" y2="${f(yy - 4)}" class="ncc-fig-ext"/><line x1="${f(X(g.W0 + g.lip))}" y1="${f(Y(top) - 3)}" x2="${f(X(g.W0 + g.lip))}" y2="${f(yy - 4)}" class="ncc-fig-ext"/>` +
       `<line x1="${f(R0 + 1)}" y1="${f(yy)}" x2="${f(X(g.W0 + g.lip) - 1)}" y2="${f(yy)}" class="ncc-fig-dim" marker-start="url(#${id}a)" marker-end="url(#${id}a)"/>` +
-      pill((R0 + X(g.W0 + g.lip)) / 2, yy - 14, `${L(g.lip)} lip`));
+      // beside the dimension, not over it: above, it would sit on the caption
+      pill(X(g.W0 + g.lip) + 8 + (`${L(g.lip)} lip`.length * 7.4 + 20) / 2, yy + 3, `${L(g.lip)} lip`, { field: 'pad' }));
   }
   // Notes under it
   const cutNote = !inlay.cutout || inlay.cutout === 'off' ? 'the lip stays in the board' : inlay.cutout === 'tabs' ? 'cut out along the plug\'s foot, with tabs' : 'cut out along the plug\'s foot';
-  parts.push(`<text x="${VW / 2}" y="${VH - 58}" class="ncc-fig-note">${L(g.Tp)} pocket board · ${L(g.Tg)} plug board</text>`);
-  parts.push(`<text x="${VW / 2}" y="${VH - 40}" class="ncc-fig-note">${cutNote}</text>`);
+  parts.push(`<text x="${VW / 2}" y="${VH - 58}" class="ncc-fig-note"><tspan class="ncc-dim" data-field="pocket.thickness">${L(g.Tp)} pocket board</tspan> · <tspan class="ncc-dim" data-field="plug.thickness">${L(g.Tg)} plug board</tspan></text>`);
+  parts.push(`<text x="${VW / 2}" y="${VH - 40}" class="ncc-fig-note"><tspan class="ncc-dim" data-field="cutout">${cutNote}</tspan></text>`);
   const issue = g.issues.includes('pocket') ? 'The pocket is as deep as its board.' : g.issues.includes('backing') ? `Only ${L(g.backing)} of backing is left behind the lip.` : '';
   parts.push(issue
     ? `<text x="${VW / 2}" y="${VH - 18}" class="ncc-fig-warn">${issue}</text>`

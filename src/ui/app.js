@@ -587,7 +587,7 @@ export function mountApp(root, host, engine) {
 
   // The settings as a drawing, redrawn as they change (while typing, before the value is committed)
   const sectionK = (inlay) => S.plan?.inlay?.k ?? Math.tan(((inlay.angle || 60) * Math.PI) / 360);
-  const sectionCard = (inlay = S.job.inlay) => `<div class="ncc-card ncc-section-card"><div class="ncc-section" data-section>${renderSection(inlay, sectionK(inlay), L)}</div></div>`;
+  const sectionCard = (inlay = S.job.inlay) => `<div class="ncc-card ncc-section-card"><div class="ncc-section${S.sectionBig ? ' ncc-section-big' : ''}" data-section title="Click to enlarge"><button type="button" class="ncc-zoom-open" data-act="section-big" aria-label="Enlarge the section drawing" title="See it over the whole window">\u2922</button><div data-section-svg>${renderSection(inlay, sectionK(inlay), L)}</div></div></div>`;
 
   // The Pocket | Plug switch (steps 2, 3 and 4 show one part at a time)
   const partSwitch = () => `<div class="ncc-seg" role="group" aria-label="Part">${Object.entries(PARTS).map(([k, v]) => `<button type="button" class="${S.job.inlayPart === k ? 'sel' : ''}" data-part="${k}">${v}</button>`).join('')}</div>`;
@@ -1114,6 +1114,44 @@ export function mountApp(root, host, engine) {
 
   const changed = () => { S.maxStep = Math.min(S.maxStep, Math.max(S.step, 3)); S.result = null; replan(false); };
 
+  // The section drawing, as QuickCut's previews: a click on a value goes to the setting it is typed in (an
+  // enlarged drawing closes first); a click on a blank spot, or the corner button, enlarges it over the dialog
+  // and back. Caught before the other click handlers.
+  const setSectionBig = (big) => {
+    S.sectionBig = big;
+    root.querySelector('[data-section]')?.classList.toggle('ncc-section-big', big);
+  };
+  const settingFor = (field) => {
+    if (field === 'angle') return root.querySelector('[data-inlay-angle].sel') || root.querySelector('[data-inlay-angle]');
+    if (field === 'cutout') return root.querySelector('[data-inlay-cutout].sel') || root.querySelector('[data-inlay-cutout]');
+    if (field.endsWith('.thickness')) return root.querySelector(`input[data-inlay="${field}"]`);
+    return root.querySelector(`input[data-inlay="${field}"]`);
+  };
+  root.addEventListener('click', (e) => {
+    const sec = e.target.closest?.('[data-section]');
+    if (!sec) return;
+    e.stopPropagation();
+    const dim = e.target.closest('[data-field]');
+    if (dim) {
+      const el = settingFor(dim.getAttribute('data-field'));
+      if (!el) return;
+      e.preventDefault();
+      setSectionBig(false);
+      el.focus();
+      if (el.select) el.select();
+      el.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
+    setSectionBig(!S.sectionBig);
+  }, true);
+  // Esc closes the enlarged drawing, not the dialog: ncSender closes the dialog from a window keydown listener,
+  // so this one runs first (capture) and stops it. Page-wide: it goes once this dialog is gone.
+  const sectionEsc = (e) => {
+    if (!root.isConnected) { window.removeEventListener('keydown', sectionEsc, true); return; }
+    if (e.key === 'Escape' && S.sectionBig) { e.stopPropagation(); e.preventDefault(); setSectionBig(false); }
+  };
+  window.addEventListener('keydown', sectionEsc, true);
+
   root.addEventListener('click', (e) => {
     // A shape in the drawing: select it (shift: add or remove); the empty
     // drawing: clear
@@ -1219,7 +1257,7 @@ export function mountApp(root, host, engine) {
       const [k1, k2] = el.dataset.inlay.split('.');
       if (k2) draft[k1][k2] = v; else draft[k1] = v;
     });
-    slot.innerHTML = renderSection(draft, sectionK(draft), L);
+    (slot.querySelector('[data-section-svg]') || slot).innerHTML = renderSection(draft, sectionK(draft), L);
   });
 
   root.addEventListener('change', (e) => {

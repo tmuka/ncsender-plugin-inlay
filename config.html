@@ -78,6 +78,19 @@
   /* The section drawing (the look of QuickCut's figures) */
   .ncc-section-card { position: sticky; top: 0; z-index: 3; }
   .ncc-section svg { display: block; width: 100%; height: auto; max-height: 360px; }
+  .ncc-section { position: relative; cursor: zoom-in; }
+  /* A click on a blank spot (or the corner button) enlarges the drawing over the dialog; again, or Esc, returns */
+  .ncc-section.ncc-section-big { position: fixed; inset: 24px; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 36px 24px 24px; border-radius: 16px; background: var(--color-surface); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); cursor: zoom-out; }
+  .ncc-section.ncc-section-big > [data-section-svg] { width: 100%; height: 100%; max-width: 1200px; display: flex; align-items: center; justify-content: center; }
+  .ncc-section.ncc-section-big svg { width: 100%; height: 100%; max-height: none; }
+  .ncc-section.ncc-section-big::after { content: 'Click a value to change it. Click a blank spot or press Esc to return'; position: absolute; top: 12px; left: 0; right: 0; text-align: center; font-size: 13px; color: var(--color-text-secondary); pointer-events: none; }
+  .ncc-zoom-open { position: absolute; top: 2px; right: 2px; z-index: 2; width: 30px; height: 28px; padding: 0 !important; margin: 0 !important; border: none !important; border-radius: 6px !important; background: transparent !important; color: var(--color-text-secondary) !important; font-size: 17px !important; line-height: 1; cursor: pointer; }
+  .ncc-zoom-open:hover { color: var(--color-accent) !important; }
+  .ncc-section-big .ncc-zoom-open { display: none; }
+  /* A value goes to its setting (as QuickCut's dimensions) */
+  .ncc-section .ncc-dim { cursor: pointer; }
+  .ncc-section g.ncc-dim:hover .ncc-fig-pill { fill: color-mix(in srgb, var(--color-accent) 18%, var(--color-surface)); }
+  .ncc-section tspan.ncc-dim:hover { fill: var(--color-accent); text-decoration: underline; }
   .ncc-fig-edge { stroke: color-mix(in srgb, var(--color-text-primary) 28%, transparent); stroke-width: 1; stroke-linejoin: round; }
   .ncc-fig-ext { stroke: var(--color-text-secondary); stroke-width: 1; opacity: 0.55; }
   .ncc-fig-dim { stroke: var(--color-accent); stroke-width: 1.6; fill: none; }
@@ -311,7 +324,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.0.1-mxqmyrrh';
+  var BUILD = '0.0.1-mxqnimu6';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.tmuka.ncinlay/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncc-root');
