@@ -6,6 +6,7 @@ import * as N from '../core/index.js';
 import { Viewer, OP_COLORS, STOCK_COLORS } from './viewer.js';
 import * as store from './store.js';
 import { readSvg } from './svg.js';
+import { renderSection } from './section.js';
 import { loadPdfjs } from './pdfjs.js';
 import { wireUnitFields, wireSteppers, textToMm, formatMm } from 'ncsender-unit-input';
 
@@ -472,7 +473,7 @@ export function mountApp(root, host, engine) {
         <div class="ncc-row-sub" style="margin: 0">Closed shapes are inlaid (a hole inside a shape stays wood). Open lines are left out.</div>
       </div>
       <div class="ncc-col ncc-side" data-keep-scroll="cuts">
-        ${a ? `${sizeCard()}${inlayCard()}${planHints(true)}` : ''}
+        ${a ? `${sectionCard()}${sizeCard()}${inlayCard()}${planHints(true)}` : ''}
       </div>`;
   }
 
@@ -561,6 +562,10 @@ export function mountApp(root, host, engine) {
         <div style="display: flex; align-items: center; gap: 6px"><input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="Stock thickness (${S.units})" data-thick data-blank-ok value="${v}" placeholder="?"><span class="ncc-unit">${S.units}</span>${S.stockT > 0 ? `<button type="button" class="ncc-pill" data-stock-t title="Use ${fmt(S.stockT)} ${S.units}, the stock thickness in Spoilboard Toolbox. A through cut goes a little deeper." aria-label="Use the stock thickness from Spoilboard Toolbox, ${fmt(S.stockT)} ${S.units}">Stock</button>` : ''}</div></div>
       </div>`;
   }
+
+  // The settings as a drawing, redrawn as they change (while typing, before the value is committed)
+  const sectionK = (inlay) => S.plan?.inlay?.k ?? Math.tan(((inlay.angle || 60) * Math.PI) / 360);
+  const sectionCard = (inlay = S.job.inlay) => `<div class="ncc-card ncc-section-card"><div class="ncc-section" data-section>${renderSection(inlay, sectionK(inlay), L)}</div></div>`;
 
   // The Pocket | Plug switch (steps 2, 3 and 4 show one part at a time)
   const partSwitch = () => `<div class="ncc-seg" role="group" aria-label="Part">${Object.entries(PARTS).map(([k, v]) => `<button type="button" class="${S.job.inlayPart === k ? 'sel' : ''}" data-part="${k}">${v}</button>`).join('')}</div>`;
@@ -1174,6 +1179,22 @@ export function mountApp(root, host, engine) {
     const up = () => { PLAY.dragging = false; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); PLAY.playing = was && PLAY.t < PLAY.total; lastFrame = 0; updatePlaybar(); };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+  });
+
+  // The section drawing follows what is typed, field by field, without waiting for Enter
+  root.addEventListener('input', (e) => {
+    const t = e.target;
+    if (!(t instanceof HTMLInputElement) || !t.dataset.inlay) return;
+    const slot = root.querySelector('[data-section]');
+    if (!slot) return;
+    const draft = JSON.parse(JSON.stringify(S.job.inlay));
+    root.querySelectorAll('input[data-inlay]').forEach((el) => {
+      const v = textToMm(el.value, imperial());
+      if (v == null || !Number.isFinite(v) || v < 0) return;
+      const [k1, k2] = el.dataset.inlay.split('.');
+      if (k2) draft[k1][k2] = v; else draft[k1] = v;
+    });
+    slot.innerHTML = renderSection(draft, sectionK(draft), L);
   });
 
   root.addEventListener('change', (e) => {

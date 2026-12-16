@@ -104,6 +104,13 @@ files and do it the same way. (The same block would let ncCut2D reopen a drawing
   height is a vertical foot the end mill cuts. With the V wall cut to the full height the cone is too fat at the plug's
   face and the inside corners (counters) came out 0.5 mm tight.
 
+- **Live section drawing** (2026-12-16, step 1, top of the right column; pinned while that column scrolls, in the flow when
+  the dialog is portrait): the pocket board and the plug seated in it, drawn from the settings as they are typed (the
+  `input` event, before Enter), with dimension pills for the depth, the extra height, the glue gap, the lip, the V angle,
+  and the cut-out (dashed) with tabs. The boards look like their material, QuickCut's `MATERIAL_LOOK` colours and
+  grain; the plug in the same material is drawn darker so the two read apart. Geometry: `src/core/section.js`
+  (`sectionGeometry`, tested); drawing: `src/ui/section.js` (`renderSection`); CSS: `.ncc-fig-*` in config.html.
+
 ## Known limits (prototype)
 
 - **Narrow places.** A V-bit pocket d deep needs shapes wider than 2 d k (3.5 mm for 3 mm deep, 60 degrees): narrower

@@ -9,6 +9,7 @@ V-bit inlays inside ncSender: one drawing, two programs.
 - Each part has its own wood, thickness, stock and zero. Both use the same V-bit so the walls match.
 - Opens DXF, SVG, PDF and Illustrator drawings (shapes to inlay: letters, a logo). Tools come from your Tool
   Library; speeds and feeds from the material.
+- Draws the pocket and the plug in section as you change the settings: depth, glue gap, extra height, lip, V angle, and the cut-out.
 - Previews each cut on a model of its stock and checks for collisions. **Load into ncSender** loads the part you are
   looking at; **Save both programs to File Manager** saves the pair.
 
