@@ -16,12 +16,13 @@ const flipY = (l) => l.map(([x, y]) => [x, y]);
 const options = [];
 
 // 1. A plug above its pocket, in section
-options.push(['Plug and pocket, in section', frame('#1971c2', `
+// The content spans x 80-432, y 120-410: zoomed about its middle to nearly fill the field
+options.push(['Plug and pocket, in section', frame('#1971c2', `<g transform="translate(256 256) scale(1.3) translate(-256 -265)">
   <polygon points="80,270 168,270 208,330 304,330 344,270 432,270 432,410 80,410" fill="${WALNUT}"/>
   <polygon points="80,270 168,270 208,330 304,330 344,270 432,270 432,284 336,284 296,344 216,344 176,284 80,284" fill="${WALNUT2}" opacity=".55"/>
   <rect x="168" y="120" width="176" height="26" fill="${MAPLE}"/>
   <polygon points="168,146 344,146 304,206 208,206" fill="${MAPLE}"/>
-  <path d="M256 222v34M240 242l16 16 16-16" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>`)]);
+  <path d="M256 222v34M240 242l16 16 16-16" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></g>`)]);
 
 // 2. Positive and negative: an E in each wood
 options.push(['Two woods, one E', frame('#2f9e44', `
@@ -77,10 +78,18 @@ await p.setContent(`<body style="margin:0;background:#161b22;padding:24px"><div 
 await p.setViewportSize({ width: 1080, height: 916 });
 console.log('cells', await p.evaluate(() => document.querySelector('div').children.length), 'height', await p.evaluate(() => document.body.scrollHeight));
 await p.screenshot({ path: 'docs/icons/sheet.png', fullPage: true });
+// Each icon through a canvas, not a screenshot (a screenshot of a 512 px page repeated a tile of the page)
+await p.setContent('<body></body>');
 for (let i = 0; i < options.length; i++) {
-  await p.setContent(`<style>html,body{margin:0;overflow:hidden;background:transparent}svg{display:block}</style>${options[i][1]}`);
-  await p.setViewportSize({ width: 512, height: 512 });
-  await p.screenshot({ path: `docs/icons/option-${i + 1}.png`, omitBackground: true });
+  const b64 = await p.evaluate(async (svg) => {
+    const img = new Image();
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    await img.decode();
+    const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+    c.getContext('2d').drawImage(img, 0, 0, 512, 512);
+    return c.toDataURL('image/png').split(',')[1];
+  }, options[i][1]);
+  writeFileSync(`docs/icons/option-${i + 1}.png`, Buffer.from(b64, 'base64'));
 }
 await b.close();
 console.log('wrote', options.length, 'options');
