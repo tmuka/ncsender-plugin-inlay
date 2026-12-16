@@ -88,11 +88,11 @@ function flatFor(tools, region, depth, material) {
   const maxD = material === 'aluminum' ? 8 : 12.8;
   const flats = tools.filter((t) => t.kind === 'flat').sort((x, y) => y.diameter - x.diameter);
   const ok = flats.filter((t) => t.diameter <= maxD && fluteOk(t, depth) && C.offset(region, -t.diameter / 2).length);
-  if (!ok.length) return { tool: null, clean: false };
+  if (!ok.length) return { tool: null, clean: false, left: 0 };
   const left = (t) => C.area(region) - C.area(C.offset(C.offset(region, -t.diameter / 2), t.diameter / 2));
   const clean = (t) => left(t) <= LEFT_OK || t.diameter / 2 <= FILLET_OK;
   const pick = ok.find(clean);
-  return pick ? { tool: pick, clean: true } : { tool: ok[ok.length - 1], clean: false };
+  return pick ? { tool: pick, clean: true, left: left(pick) } : { tool: ok[ok.length - 1], clean: false, left: left(ok[ok.length - 1]) };
 }
 
 const bbox = (loops) => C.bounds(loops);
@@ -143,7 +143,13 @@ export function planInlay(a, tools, job, part, limits = {}) {
     // 1. the flat end mill clears the floor (female) or the background (male)
     const flat = flatFor(tools, flatRegion, depth, material);
     if (flat.tool) {
-      if (!flat.clean) warnings.push({ kind: 'corners', text: `${flat.tool.name} leaves the tightest corners rounded: the ${part === 'female' ? 'plug' : 'pocket'} may bind there. A smaller end mill clears them.` });
+      if (!flat.clean) {
+        // Narrow places the bit can't enter stay uncut (a ridge in the pocket: the plug won't seat); a few corners only bind a little
+        const strips = flat.left > 5;
+        warnings.push({ kind: 'corners', text: strips
+          ? `${flat.tool.name} can't reach ${Math.round(flat.left)} mm\u00b2 of the ${part === 'female' ? 'pocket floor' : 'cleared area'}: places narrower than ${L(flat.tool.diameter)} stay uncut, and the ${part === 'female' ? 'plug' : 'pocket'} won't seat there. Use a smaller end mill, or a shallower depth.`
+          : `${flat.tool.name} leaves the tightest corners rounded: the ${part === 'female' ? 'plug' : 'pocket'} may bind there. A smaller end mill clears them.` });
+      }
       ops.push({ id: `pocket@${T - depth}`, kind: 'pocket', label: part === 'female' ? 'Clear the pocket floor' : 'Clear round the plug', tool: flat.tool, zTop: T, zBottom: T - depth, region: flatRegion, detail: `${L(depth)} deep` });
     } else warnings.push({ kind: 'notool', text: 'No end mill in your Tool Library fits the area to clear.' });
     // 2. the V-bit makes the sloped wall: tip at the bottom, on the outline

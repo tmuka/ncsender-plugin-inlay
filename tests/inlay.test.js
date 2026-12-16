@@ -138,3 +138,15 @@ test('inlay: an L: its inside corner binds with the 1/8" end mill (warned), and 
   assert.ok(fine.worst <= 0.2, `worst overlap ${fine.worst.toFixed(3)} mm`);
   assert.ok(!fine.warnings.some((w) => w.kind === 'corners'));
 });
+
+test('inlay: a narrow floor strip the end mill cannot enter is warned about (an E with a 6 mm middle arm)', () => {
+  const E = [[0, 0], [26, 0], [26, 8], [8, 8], [8, 18], [22, 18], [22, 24], [8, 24], [8, 32], [26, 32], [26, 40], [0, 40]];
+  const a = analyse([lwpoly('A', E, true)]);
+  // 3 mm deep, 60 degrees: the arm's floor is 6 - 2 x 1.73 = 2.5 mm wide, under the 1/8" bit
+  const p = N.planInlay(a, tools, jobOf(a), 'female');
+  const w = p.warnings.find((x) => x.kind === 'corners');
+  assert.ok(w && /can't reach/.test(w.text) && /won't seat/.test(w.text), w?.text);
+  // A shallower pocket (2 mm: the floor 3.7 mm wide) lets the 1/8" bit in
+  const shallow = N.planInlay(a, tools, jobOf(a, { depth: 2 }), 'female');
+  assert.ok(!shallow.warnings.some((x) => /can't reach/.test(x.text)), shallow.warnings.map((x) => x.text).join(' | '));
+});

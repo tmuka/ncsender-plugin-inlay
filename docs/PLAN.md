@@ -84,6 +84,29 @@ File Manager › ncInlay. Re-opening: either program carries the drawing and the
 (compressed), so opening one brings back the pair. Not built yet: first check how QuickCut stores its re-openable
 files and do it the same way. (The same block would let ncCut2D reopen a drawing on the Pi: the tabled idea there.)
 
+## Built so far (2026-12-16)
+
+- `planInlay` and the `inlayv` op, with tests that simulate both programs and seat the plug in the pocket
+  (a ring fits to the grid; an L binds in the plug's inside corner with a 1/8" bit, as warned, and fits with a 1 mm bit).
+- The dialog: step 1 has the Inlay card (depth, gap, extra height, clearing, V-bit angle) and each board's wood and
+  thickness; steps 2 to 4 have a Female | Male switch; Load loads the part on show; **Save both programs to File
+  Manager** saves the pair. Tried in the dev harness (`node dev/serve.mjs`, fixture `tests/fixtures/el.dxf`).
+- One finding that changed the geometry: the plug's V wall must be only d - g tall, not the whole cut. The extra
+  height is a vertical foot the end mill cuts. With the V wall cut to the full height the cone is too fat at the plug's
+  face and the inside corners (counters) came out 0.5 mm tight.
+
+## Known limits (prototype)
+
+- **Narrow places.** A V-bit pocket d deep needs shapes wider than 2 d k (3.5 mm for 3 mm deep, 60 degrees): narrower
+  parts are dropped from both parts (warned). And the floor needs an end mill small enough to enter: a stroke
+  slightly over 2 d k leaves a floor strip narrower than the bit, which stays a ridge and the plug will not seat.
+  The planner picks the smallest end mill when none is clean and warns. Real inlay software V-carves such places
+  to a shallower depth (a medial-axis pass); that is the next big piece.
+- **Two end mills.** One flat bit clears each area. A big bit for the bulk and a small one for the corners and narrow
+  places (ncCut2D's `corners` op does this for 3D) would cut run time a lot: the male's background took 5 min
+  with a 1/8" bit in the harness.
+- Straight-bit inlays, cutting the male's block out, the assembled preview and a Load that loads both: below.
+
 ## Prototype scope (V-bit only)
 
 Done in the first pass: planner, the V-bit pass, tests that simulate both parts and check the plug fits the pocket,
