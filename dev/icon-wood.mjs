@@ -11,17 +11,19 @@ const f = (v) => v.toFixed(1);
 
 // Geometry in a 512 square: the pieces touch all four sides
 const W = 512;
-const SLAB = { x0: 6, x1: 506, y0: 6, y1: 118 };          // the plug's backing slab
-const BOARD = { x0: 6, x1: 506, y0: 166, y1: 506 };       // the maple board
+// The outer corners follow the earlier icons' rounded square: a 512 field with corner radius 110, here inset 2 px
+const M = 2, R = 108;
+const SLAB = { x0: M, x1: W - M, y0: M, y1: 118 };         // the plug's backing slab
+const BOARD = { x0: M, x1: W - M, y0: 166, y1: W - M };    // the maple board
 const SLOPE = 66 / 256;                                    // the pocket's wall: run per depth
 const wallX = (y) => 112 + (y - 118) * SLOPE;              // left wall of the plug and the pocket at height y
 const PLUG_BOTTOM = 378, FLOOR = 398;                      // the plug's end; the pocket's floor (glue gap between)
-const L = (y) => wallX(y), R = (y) => W - wallX(y);
+const L = (y) => wallX(y), R_ = (y) => W - wallX(y);
 
-const slabPath = `M${SLAB.x0} 36A30 30 0 0 1 36 ${SLAB.y0}L${SLAB.x1 - 30} ${SLAB.y0}A30 30 0 0 1 ${SLAB.x1} 36L${SLAB.x1} ${SLAB.y1 - 6}A6 6 0 0 1 ${SLAB.x1 - 6} ${SLAB.y1}L${SLAB.x0 + 6} ${SLAB.y1}A6 6 0 0 1 ${SLAB.x0} ${SLAB.y1 - 6}Z`;
-const plugPts = [[L(112), 112], [R(112), 112], [R(PLUG_BOTTOM), PLUG_BOTTOM], [L(PLUG_BOTTOM), PLUG_BOTTOM]];
+const slabPath = `M${SLAB.x0} ${SLAB.y1 - 6}L${SLAB.x0} ${M + R}A${R} ${R} 0 0 1 ${M + R} ${SLAB.y0}L${SLAB.x1 - R} ${SLAB.y0}A${R} ${R} 0 0 1 ${SLAB.x1} ${M + R}L${SLAB.x1} ${SLAB.y1 - 6}A6 6 0 0 1 ${SLAB.x1 - 6} ${SLAB.y1}L${SLAB.x0 + 6} ${SLAB.y1}A6 6 0 0 1 ${SLAB.x0} ${SLAB.y1 - 6}Z`;
+const plugPts = [[L(112), 112], [R_(112), 112], [R_(PLUG_BOTTOM), PLUG_BOTTOM], [L(PLUG_BOTTOM), PLUG_BOTTOM]];
 const plugPath = `M${plugPts.map(([x, y]) => `${f(x)} ${f(y)}`).join('L')}Z`;
-const boardPath = `M${BOARD.x0} ${BOARD.y0 + 6}A6 6 0 0 1 ${BOARD.x0 + 6} ${BOARD.y0}L${f(L(BOARD.y0))} ${BOARD.y0}L${f(L(FLOOR))} ${FLOOR}L${f(R(FLOOR))} ${FLOOR}L${f(R(BOARD.y0))} ${BOARD.y0}L${BOARD.x1 - 6} ${BOARD.y0}A6 6 0 0 1 ${BOARD.x1} ${BOARD.y0 + 6}L${BOARD.x1} ${BOARD.y1 - 34}A34 34 0 0 1 ${BOARD.x1 - 34} ${BOARD.y1}L${BOARD.x0 + 34} ${BOARD.y1}A34 34 0 0 1 ${BOARD.x0} ${BOARD.y1 - 34}Z`;
+const boardPath = `M${BOARD.x0} ${BOARD.y0 + 6}A6 6 0 0 1 ${BOARD.x0 + 6} ${BOARD.y0}L${f(L(BOARD.y0))} ${BOARD.y0}L${f(L(FLOOR))} ${FLOOR}L${f(R_(FLOOR))} ${FLOOR}L${f(R_(BOARD.y0))} ${BOARD.y0}L${BOARD.x1 - 6} ${BOARD.y0}A6 6 0 0 1 ${BOARD.x1} ${BOARD.y0 + 6}L${BOARD.x1} ${BOARD.y1 - R}A${R} ${R} 0 0 1 ${BOARD.x1 - R} ${BOARD.y1}L${BOARD.x0 + R} ${BOARD.y1}A${R} ${R} 0 0 1 ${BOARD.x0} ${BOARD.y1 - R}Z`;
 
 const WALNUT = { tones: ['#5a3f2e', '#6b4a35', '#4b3224', '#7a5640', '#533828', '#644432', '#58402f'], dark: '#2c1a10', light: '#9a7254' };
 const MAPLE = { tones: ['#f2dcae', '#ecd29a', '#f6e4bd', '#e8cd96', '#f0d8a6', '#efd9a8'], dark: '#bf9d62', light: '#fff4d6' };
