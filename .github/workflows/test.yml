@@ -8,7 +8,7 @@ on:
 
 jobs:
   test:
-    name: Inlays core tests
+    name: inlays core tests
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4

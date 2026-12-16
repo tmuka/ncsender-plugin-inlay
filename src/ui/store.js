@@ -1,7 +1,7 @@
 // Recent drawings and their settings, kept in this browser (IndexedDB), so
-// Inlays opens where it was left. Fails quietly: then it just starts empty.
+// inlays opens where it was left. Fails quietly: then it just starts empty.
 const DB = 'ncinlay', STORE = 'kv';
-// Inlays used to share ncCAM's database ('nccam'); drawings kept there are
+// inlays used to share ncCAM's database ('nccam'); drawings kept there are
 // copied over once (the old entries are left for ncCAM to ignore)
 const OLD_DB = 'nccam';
 
@@ -31,7 +31,7 @@ export const remove = (key) => run('readwrite', (s) => s.delete(key)).catch(() =
 // Recent parts: an index ('recent': [{ key, name, size, savedAt }], newest
 // first) and each part's file and settings under 'part:<key>'
 export const RECENT_MAX = 10;
-// Only the drawings Inlays opens are listed (the old shared database also
+// Only the drawings inlays opens are listed (the old shared database also
 // held ncCAM's parts)
 export const mine = (r) => /\.(dxf|svg|pdf|ai)$/i.test(r?.name || '');
 const all = async () => { const l = await load('recent'); return Array.isArray(l) ? l : []; };
@@ -47,10 +47,10 @@ function fnv(buf) {
 // Keys before the hash: name|size
 const legacyKey = (name, bytes) => `${name}|${bytes.byteLength}`;
 
-// Copies Inlays' drawings out of ncCAM's database, once. Never creates or
+// Copies inlays' drawings out of ncCAM's database, once. Never creates or
 // changes the old database.
 export async function migrate() {
-  return; // Inlays is new: nothing to copy from ncCAM
+  return; // inlays is new: nothing to copy from ncCAM
   try {
     if (await load('migrated')) return;
     const old = await new Promise((resolve) => {
@@ -93,7 +93,7 @@ export async function recent() {
   return made;
 }
 
-// Saves the part and puts it first; returns the new list (Inlays' own)
+// Saves the part and puts it first; returns the new list (inlays' own)
 export async function keep(record, list, key = partKey(record.name, record.bytes)) {
   await save(`part:${key}`, record);
   const old = legacyKey(record.name, record.bytes);

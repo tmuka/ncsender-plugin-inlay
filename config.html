@@ -1,5 +1,5 @@
 <style>
-  /* Inlays owns the whole dialog: its own rail, Close and footer. */
+  /* inlays owns the whole dialog: its own rail, Close and footer. */
   .plugin-dialog-header { display: none !important; }
   .plugin-dialog-content { padding: 0 !important; }
 
@@ -285,13 +285,13 @@
 </style>
 
 <div class="ncc-wrapper" id="ncc-root">
-  <div class="ncc-busy" style="position: static; flex: 1; background: none;"><span class="ncc-spin"></span>Starting Inlays…</div>
+  <div class="ncc-busy" style="position: static; flex: 1; background: none;"><span class="ncc-spin"></span>Starting inlays…</div>
 </div>
 
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.0.1-mxq6gr8o';
+  var BUILD = '0.0.1-mxqj2tpw';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.tmuka.ncinlay/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncc-root');
@@ -309,7 +309,7 @@
       start();
     })
     .catch(function (err) {
-      root.innerHTML = '<div class="ncc-busy" style="position: static; flex: 1; background: none;">Inlays could not start: ' + String(err.message || err).replace(/</g, '&lt;') + '</div>';
+      root.innerHTML = '<div class="ncc-busy" style="position: static; flex: 1; background: none;">inlays could not start: ' + String(err.message || err).replace(/</g, '&lt;') + '</div>';
     });
 })();
 </script>

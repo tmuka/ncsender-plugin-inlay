@@ -1,4 +1,4 @@
-// lib/ncinlay.js: in the page it is the Inlays dialog; started as a Web
+// lib/ncinlay.js: in the page it is the inlays dialog; started as a Web
 // Worker (from its own source) it is the engine that plans and makes
 // toolpaths.
 import { createEngine } from './engine.js';
@@ -30,7 +30,7 @@ if (typeof document === 'undefined') {
     try {
       mountApp(root, host, await engineFor(host));
     } catch (e) {
-      root.textContent = `Inlays could not start: ${e.message || e}`;
+      root.textContent = `inlays could not start: ${e.message || e}`;
     }
   };
 

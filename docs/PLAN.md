@@ -1,4 +1,4 @@
-# Inlays: plan
+# inlays: plan
 
 One drawing in, two programs out: a **pocket** for the dark wood and a **plug** (mirrored) for the
 light wood. Each part has its own stock, material, zero and tools, so each is its own program.
@@ -89,7 +89,7 @@ the wizard, remembered drawings, Save to File Manager.
 ## Output files
 
 Two programs: `<name> - pocket.nc` and `<name> - plug.nc`. With Save to File Manager on, both go to
-File Manager › Inlays. Re-opening: either program carries the drawing and the settings in a comment block
+File Manager › inlays. Re-opening: either program carries the drawing and the settings in a comment block
 (compressed), so opening one brings back the pair. Not built yet: first check how QuickCut stores its re-openable
 files and do it the same way. (The same block would let ncCut2D reopen a drawing on the Pi: the tabled idea there.)
 

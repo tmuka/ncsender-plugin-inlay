@@ -30,7 +30,7 @@ export function gcode(p, opts = {}) {
   const z0 = p.zero;
   const s = p.stock;
   const lines = [
-    comment(`Inlays: ${name}`),
+    comment(`inlays: ${name}`),
     comment(`Stock ${num(s.width)} x ${num(s.depth)} x ${num(s.thickness)} mm, ${(MATERIALS[p.job.material] || {}).name || p.job.material}, ${(FINISHES[p.job.finish] || {}).name || p.job.finish}`),
     comment(`Zero: X Y at the ${ZERO_NAMES[p.job.zero.xy] || p.job.zero.xy}, Z on ${p.job.zero.z === 'bed' ? 'the bed' : 'top of the stock'}`),
   ];

@@ -1,4 +1,4 @@
-// The Inlays wizard: Drawing (the inlay's settings), Stock & Zero (each part's
+// The inlays wizard: Drawing (the inlay's settings), Stock & Zero (each part's
 // wood), Operations, Preview & Load. Two programs from one drawing: the pocket
 // and the plug; the Pocket | Plug switch picks which one is shown.
 import { Color } from 'three';
@@ -69,7 +69,7 @@ export function mountApp(root, host, engine) {
       prefs = next;
       return true;
     } catch (e) {
-      console.warn('[Inlays] settings save failed:', e);
+      console.warn('[inlays] settings save failed:', e);
       return false;
     }
   };
@@ -165,7 +165,7 @@ export function mountApp(root, host, engine) {
     if (!file && !last) return;
     const seq = ++loadSeq, gone = () => seq !== loadSeq;
     const name = last ? last.name : file.name;
-    if (!DRAWING.test(name)) { S.error = /\.(step|stp|stl|3mf)$/i.test(name) ? 'That’s a 3D part: open it in ncCAM. Inlays reads drawings: DXF, SVG, PDF or AI.' : 'Open a DXF, SVG, PDF or AI drawing.'; render(); return; }
+    if (!DRAWING.test(name)) { S.error = /\.(step|stp|stl|3mf)$/i.test(name) ? 'That’s a 3D part: open it in ncCAM. inlays reads drawings: DXF, SVG, PDF or AI.' : 'Open a DXF, SVG, PDF or AI drawing.'; render(); return; }
     S.fileName = name; S.loading = `Reading ${name}…`; S.error = ''; S.plan = null; S.result = null; S.a = null; S.part = null; S.sel = new Set();
     S.step = 1; S.maxStep = 1;
     render();
@@ -295,14 +295,14 @@ export function mountApp(root, host, engine) {
   };
   function slowNote(ms, paths) {
     if (!smallHere() || ms < (paths ? SLOW.paths : SLOW.plan)) return null;
-    return `${paths ? 'Making the toolpaths' : 'Planning'} took ${Math.round(ms / 1000)} s on this small computer. Inlays runs in the browser that shows it: open ncSender in a browser on a laptop or desktop (this machine's address, port 8090) and it works there, usually several times faster. Programs still save to this machine.`;
+    return `${paths ? 'Making the toolpaths' : 'Planning'} took ${Math.round(ms / 1000)} s on this small computer. inlays runs in the browser that shows it: open ncSender in a browser on a laptop or desktop (this machine's address, port 8090) and it works there, usually several times faster. Programs still save to this machine.`;
   }
 
   // Busy: a spinner, the seconds so far (quietly), and on a small computer,
   // after a few seconds, where it would be faster
   function busyBox(label, style = '') {
     return `<div class="ncc-busy" ${style ? `style="${style}"` : ''}><div class="ncc-busy-in"><div class="ncc-busy-row"><span class="ncc-spin"></span>${esc(label)}<span class="ncc-elapsed" data-elapsed></span></div>
-      <div class="ncc-busy-tip" data-slowtip hidden>Slow for your parts? Open ncSender in a browser on a laptop or desktop (this machine's address, port 8090): Inlays works there, usually several times faster.</div></div></div>`;
+      <div class="ncc-busy-tip" data-slowtip hidden>Slow for your parts? Open ncSender in a browser on a laptop or desktop (this machine's address, port 8090): inlays works there, usually several times faster.</div></div></div>`;
   }
   let busyStart = null;
   const ticker = setInterval(() => {
@@ -382,7 +382,7 @@ export function mountApp(root, host, engine) {
     const title = [S.a ? 'The inlay' : 'Open your drawing', 'What are you cutting it from?', 'Here’s the plan', S.simChecks && !S.simChecks.ok ? 'Check the warnings' : 'Ready to cut'][step - 1];
     root.innerHTML = `
       <nav class="ncc-rail" aria-label="Steps">
-        <div class="ncc-rail-head"><div class="ncc-eyebrow">Plugin</div><div class="ncc-rail-title">Inlays<span class="ncc-beta">Beta</span></div><div class="ncc-rail-sub">V-bit inlays: a pocket and its plug</div></div>
+        <div class="ncc-rail-head"><div class="ncc-eyebrow">Plugin</div><div class="ncc-rail-title">inlays<span class="ncc-beta">Beta</span></div><div class="ncc-rail-sub">V-bit inlays: a pocket and its plug</div></div>
         <div class="ncc-steps">${STEPS.map((name, i) => {
           const n = i + 1, cls = n === step ? 'on' : n < S.maxStep || (n < step) ? 'done' : '';
           return `<button class="ncc-step ${cls}" type="button" data-go="${n}" ${n <= S.maxStep ? '' : 'disabled'}><span class="ncc-num">${cls === 'done' ? '✓' : n}</span>${esc(name)}</button>`;
@@ -451,7 +451,7 @@ export function mountApp(root, host, engine) {
         ${S.error ? `<div class="ncc-hint bad" style="max-width: 520px">${ICONS.warn}<span>${esc(S.error)}</span></div>` : ''}
         ${recentList().length ? `<div class="ncc-recent"><div class="ncc-recent-h">Recent drawings <span>kept in this browser</span></div>
           ${recentList().map((r) => `<div class="ncc-recent-row"><button class="ncc-recent-open" type="button" data-recent-open="${esc(r.key)}"><span class="ncc-file-name">${esc(r.name)}</span><span class="ncc-file-sub">${when(r.savedAt)}</span></button><button class="ncc-recent-x" type="button" data-forget="${esc(r.key)}" aria-label="Forget ${esc(r.name)}" title="Forget">${ICONS.close}</button></div>`).join('')}</div>` : ''}
-        ${S.tools.length ? '' : `<div class="ncc-hint" style="max-width: 520px">${ICONS.info}<span>Your Tool Library is empty. Add your end mills in Settings → Tool Library so Inlays can pick them.</span></div>`}
+        ${S.tools.length ? '' : `<div class="ncc-hint" style="max-width: 520px">${ICONS.info}<span>Your Tool Library is empty. Add your end mills in Settings → Tool Library so inlays can pick them.</span></div>`}
       </div>`;
     }
     const a = S.a;
@@ -789,7 +789,7 @@ export function mountApp(root, host, engine) {
         ${S.slow ? `<div class="ncc-hint">${ICONS.info}<span>${esc(S.slow)}</span></div>` : ''}
         <div class="ncc-card">
           <div class="ncc-mono ncc-row-sub" style="margin: 0">${esc(programName())}${r ? ` · ${(r.gcode.split('\n').length - 1).toLocaleString()} lines` : ''}</div>
-          <div class="ncc-row" title="Also save each program you load to File Manager › Inlays"><div class="ncc-row-text"><div class="ncc-row-title">Save to File Manager</div><div class="ncc-row-sub">${S.saveToFm ? 'Load into ncSender also saves it in Inlays.' : 'Off: only loaded.'}</div></div><button class="ncc-toggle" type="button" role="switch" aria-checked="${!!S.saveToFm}" aria-label="Save to File Manager" data-toggle="savefm"></button></div>
+          <div class="ncc-row" title="Also save each program you load to File Manager › inlays"><div class="ncc-row-text"><div class="ncc-row-title">Save to File Manager</div><div class="ncc-row-sub">${S.saveToFm ? 'Load into ncSender also saves it in inlays.' : 'Off: only loaded.'}</div></div><button class="ncc-toggle" type="button" role="switch" aria-checked="${!!S.saveToFm}" aria-label="Save to File Manager" data-toggle="savefm"></button></div>
           <button class="ncc-btn muted" type="button" data-act="save-both" ${S.result ? '' : 'disabled'}>Save both programs to File Manager</button>
         </div>
       </div>`;
@@ -1324,14 +1324,14 @@ export function mountApp(root, host, engine) {
         const saved = await api.post('/api/gcode-files/file/save', { path, content: r.gcode });
         if (!saved.ok) throw new Error(`save failed (${saved.status})`);
       }
-      flash('Saved both programs to File Manager › Inlays.');
+      flash('Saved both programs to File Manager › inlays.');
     } catch (e) {
       flash(`Couldn’t save: ${e.message || e}`);
     }
     btn.disabled = !S.result;
   }
 
-  // The first name not taken in File Manager's Inlays folder, from one
+  // The first name not taken in File Manager's inlays folder, from one
   // listing (asking for each name logged a 404 for every free one)
   async function freePath(name) {
     const stem = name.replace(/\.nc$/, '');
@@ -1339,7 +1339,7 @@ export function mountApp(root, host, engine) {
     const walk = (list) => { for (const e of list || []) { if (e.type === 'folder') walk(e.children); else taken.add(e.path); } };
     walk((await api.get('/api/gcode-files'))?.tree);
     for (let n = 1; n < 1000; n++) {
-      const path = `Inlays/${n < 2 ? name : `${stem} (${n}).nc`}`;
+      const path = `inlays/${n < 2 ? name : `${stem} (${n}).nc`}`;
       if (!taken.has(path)) return path;
     }
     throw new Error('too many saved copies');

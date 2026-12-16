@@ -1,6 +1,6 @@
 {
   "id": "com.tmuka.ncinlay",
-  "name": "Inlays",
+  "name": "inlays",
   "version": "0.0.1",
   "minAppVersion": "2.0.88",
   "configUi": "config.html",
@@ -20,7 +20,7 @@
   "toolMenu": [
     {
       "id": "open-config",
-      "label": "Inlays",
+      "label": "inlays",
       "icon": "logo.png",
       "clientOnly": true
     }

@@ -1,6 +1,6 @@
-// Inlays' core: no DOM, runs in the browser and in node (tests).
+// inlays' core: no DOM, runs in the browser and in node (tests).
 // 2D readers and geometry from ncLaser; toolpaths, simulation, G-code and
-// tools from ncCAM; the 2D planner is Inlays' own.
+// tools from ncCAM; the 2D planner is inlays' own.
 export * from './geom.js';
 export { parsePath } from './svgpath.js';
 export { readDxf } from './dxf.js';

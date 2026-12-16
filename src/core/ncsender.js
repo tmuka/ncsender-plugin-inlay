@@ -55,7 +55,7 @@ export function askSpindles({ base = '', win = globalThis.window, send, wait = 1
     const late = setTimeout(done, wait);
     win.addEventListener('message', hear);
     Promise.resolve()
-      .then(() => post({ command: '$SPINDLESH', meta: { sourceId: 'Inlays', quiet: { terminalCommand: true, terminalResponse: true, logCommand: true, logResponse: true } } }))
+      .then(() => post({ command: '$SPINDLESH', meta: { sourceId: 'inlays', quiet: { terminalCommand: true, terminalResponse: true, logCommand: true, logResponse: true } } }))
       .catch(done);
   });
 }
