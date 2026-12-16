@@ -87,3 +87,13 @@ test('defaults follow the Cutting It Close guide: glue gap 0.02", surface gap 0.
   assert.ok(g.backing > 9, 'the plug board leaves plenty behind the lip');
   assert.deepEqual(g.issues, [], 'no warning with the defaults');
 });
+
+test('section: cut out, the plug has no lip (its side is the V-bit\'s path); not cut out, the lip stays', () => {
+  const lipOf = (c) => { const g = sectionGeometry(settings({ pad: 6, cutout: c }), k60); const xs = g.plug.map((p) => p[0]); return [Math.min(...xs), Math.max(...xs) - g.W0]; };
+  assert.deepEqual(lipOf('off').map((v) => Math.round(Math.abs(v))), [6, 6]);
+  assert.deepEqual(lipOf('free').map((v) => Math.round(Math.abs(v) * 1000) / 1000), [0, 0]);
+  assert.deepEqual(lipOf('tabs').map((v) => Math.round(Math.abs(v) * 1000) / 1000), [0, 0]);
+  const pills = (svg) => [...svg.matchAll(/pill-text">([^<]*)</g)].map((m) => m[1]);
+  assert.ok(pills(renderSection(settings({ cutout: 'off' }), k60, L)).some((t) => /lip/.test(t)));
+  assert.ok(!pills(renderSection(settings({ cutout: 'free' }), k60, L)).some((t) => /lip/.test(t)), 'no lip pill when cut out');
+});

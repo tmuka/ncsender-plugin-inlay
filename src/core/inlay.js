@@ -22,7 +22,7 @@ export const INLAY_DEFAULTS = {
   gap: 0.5,        // mm: the glue gap: the plug's face sits this far above the pocket floor (0.02", as the Cutting It Close guide)
   extra: 2.5,      // mm: the surface gap: the plug's backing stands this far above the pocket board (0.1"), surfaced off after gluing
   pad: 6,          // mm: the plug's cleared floor reaches this far past the plug: the lip of backing round it
-  cutout: 'off',   // the plug: 'off' (the lip stays in the board), 'free' (cut out through the lip) or 'tabs' (held by tabs)
+  cutout: 'off',   // the plug: 'off' (the lip stays in the board), 'free' (cut out along its foot) or 'tabs' (held by tabs)
   tabs: 4,         // tabs when cut out with tabs
   margin: 5,       // mm: stock past the cut area
   angle: 60,       // the V angle preferred (the bit nearest it is used)
@@ -124,7 +124,7 @@ function planSurface(a, tools, job, limits) {
   const above = inlay.extra + Math.max(0, inlay.plug.thickness - g.dm); // the plug's foot and backing, above the board's surface
   const H = Tp + above;                                          // the assembled piece's height
   const outerB = C.regions(g.B).map((r) => r[0]);
-  const footprint = outerB.length ? C.cleanLoops(C.union(C.offset(outerB, inlay.pad)), TINY) : [];
+  const footprint = outerB.length ? C.cleanLoops(C.union(outerB), TINY) : [];
   const region = footprint.length ? C.cleanLoops(C.offset(footprint, 1), TINY) : [];
   const b = (S.length ? bbox(S) : { minX: 0, minY: 0, maxX: a.size[0], maxY: a.size[1] });
   const m = inlay.margin;
@@ -188,10 +188,18 @@ export function planInlay(a, tools, job, part, limits = {}) {
   const outerB = C.regions(g.B).map((r) => r[0]);
   const ringOf = (w) => C.cleanLoops(C.difference(C.offset(outerB, w), g.B), TINY);
   let ring = Math.max(inlay.pad, MIN_RING);
+  let cutTool = null;
   if (part === 'plug' && g.F.length) {
     // ... and wide enough for the end mill that will clear it: the bit that clears a 6 mm ring, plus a hair
     const probe = flatFor(tools, ringOf(Math.max(inlay.pad, 6)), g.dm, material).tool;
     if (probe) ring = Math.max(ring, probe.diameter + 0.2);
+    // The cut-out runs along the plug's foot, the V-bit's path: its kerf, a bit wide, lies wholly in the cleared floor
+    if (inlay.cutout !== 'off') {
+      const maxD = material === 'aluminum' ? 8 : 12.8, reachNeeded = T + (job.throughDepth ?? 0.3);
+      const flats = tools.filter((t) => isEndMill(t) && t.diameter <= maxD && fluteOk(t, reachNeeded)).sort((x, y) => y.diameter - x.diameter);
+      cutTool = flats.find((t) => probe && t.id === probe.id) || flats.slice().sort((x, y) => Math.abs(x.diameter - 6.35) - Math.abs(y.diameter - 6.35))[0] || null;
+      if (cutTool) ring = Math.max(ring, cutTool.diameter + 0.5);
+    }
   }
   const flatRegion = part === 'pocket' ? g.F : ringOf(ring);
   const reach = part === 'pocket' ? g.S : C.offset(outerB, ring);
@@ -227,27 +235,23 @@ export function planInlay(a, tools, job, part, limits = {}) {
     ops.push({ id: `inlayv@${T - vDepth}`, role: 'vbit', kind: 'inlayv', label: part === 'pocket' ? 'V-bit the pocket walls' : 'V-bit the plug walls', tool: vbit, zTop: T, zBottom: T - vDepth, loops, width, detail: `${L(vDepth)} deep · ${L(width)} wide at the top · ${Math.round(vbit.angle)}° bit` });
   }
 
-  // 3. The plug: cut the plug and its lip out of the board (last: it frees the piece). The lip is the
-  // floor left round the plug's foot, `pad` wide; the cut goes round it, through the stock.
+  // 3. The plug: cut it out of the board (last: it frees the piece), along its foot: the V-bit's path, where the
+  // plug is widest and its wall ends. The piece's side is then flush with that wall and it mates into the pocket
+  // without trimming. (A lip left outside the foot would be wider than the pocket's opening.)
   if (part === 'plug' && inlay.cutout !== 'off' && vbit && g.F.length && ops.length) {
-    const outer = C.regions(g.B).map((r) => r[0]);
-    const footprint = C.cleanLoops(C.union(C.offset(outer, inlay.pad)), TINY);
+    const footprint = C.cleanLoops(C.union(outerB), TINY);
     const through = job.throughDepth ?? 0.3;
     const reachNeeded = T + through;
-    const maxD = material === 'aluminum' ? 8 : 12.8;
-    const flats = tools.filter((t) => isEndMill(t) && t.diameter <= maxD && fluteOk(t, reachNeeded)).sort((x, y) => y.diameter - x.diameter);
-    // The bit that cleared the floor if it reaches through, else the one nearest 1/4"
-    const cleared = ops[0].tool;
-    const tool = flats.find((t) => t.id === cleared.id) || flats.slice().sort((x, y) => Math.abs(x.diameter - 6.35) - Math.abs(y.diameter - 6.35))[0];
+    const tool = cutTool;
     if (!tool) warnings.push({ kind: 'notool', text: `No end mill in your Tool Library is long enough to cut the plug out (${L(reachNeeded)}).` });
     else {
       const tabbed = inlay.cutout === 'tabs';
-      ops.push({ id: `cutout@${-through}`, role: 'cutout', kind: 'cutout', label: 'Cut the plug out', tool, zTop: T, zBottom: -through, region: footprint, tabs: tabbed, detail: `through${tabbed ? ` \u00b7 ${inlay.tabs} tabs` : ''} \u00b7 a ${L(inlay.pad)} lip round the plug` });
-      // Tabs hold in the lip: the floor's backing is T - dm thick, so no taller than that
+      ops.push({ id: `cutout@${-through}`, role: 'cutout', kind: 'cutout', label: 'Cut the plug out', tool, zTop: T, zBottom: -through, region: footprint, tabs: tabbed, detail: `through, along the plug's foot${tabbed ? ` \u00b7 ${inlay.tabs} tabs` : ''}` });
+      // Tabs hold in the kerf: the floor's backing is T - dm thick, so no taller than that
       const backing = T - dm;
       pJob.tabs = { enabled: tabbed, count: Math.max(1, Math.round(inlay.tabs)), ...tabDefaults(material) };
       pJob.tabs.height = Math.max(0.4, Math.min(pJob.tabs.height, backing * 0.6));
-      if (backing < 1) warnings.push({ kind: 'thin', text: `Only ${L(backing)} of backing is left under the lip: thicker wood, or a shallower cut, so the lip holds.` });
+      if (backing < 1) warnings.push({ kind: 'thin', text: `Only ${L(backing)} of backing is left behind the plug: thicker wood, or a shallower cut, so it holds.` });
     }
   }
 

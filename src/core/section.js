@@ -8,13 +8,15 @@ export function sectionGeometry(inlay, k) {
   const d = num(inlay.depth, 0.1, 3);
   const g = Math.min(num(inlay.gap, 0, 0.5), d - 0.05);
   const e = num(inlay.extra, 0, 2.5);
-  const lip = num(inlay.pad, 0, 6);
+  const padLip = num(inlay.pad, 0, 6);
+  // Cut out along its foot, the plug has no lip: its side is the V-bit's path. Not cut out, the lip stays in the board.
+  const lip = inlay.cutout && inlay.cutout !== 'off' ? 0 : padLip;
   const Tp = num(inlay.pocket?.thickness, 0.5, 19), Tg = num(inlay.plug?.thickness, 0.5, 15);
   const db = d - g;          // the plug's sloped wall: as tall as the pocket's less the gap
   const dm = db + e;         // the plug's cut: the wall and the straight foot
   const W0 = 2 * d * k + 6;  // the opening at the surface: a stroke with a 6 mm floor
   const backing = Math.max(0, Tg - dm);
-  const side = Math.max(8, lip + 3);   // pocket board past the opening, each side
+  const side = Math.max(8, padLip + 3); // pocket board past the opening, each side
   const dk = d * k, bk = db * k;
   // The pocket board's outline, and the plug's (with its backing slab and lip)
   const board = [[-side, 0], [0, 0], [dk, d], [W0 - dk, d], [W0, 0], [W0 + side, 0], [W0 + side, Tp], [-side, Tp]];

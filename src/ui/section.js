@@ -98,7 +98,7 @@ export function renderSection(inlay, k, L) {
   parts.push(`<polygon points="${P(g.plug)}" fill="url(#${id}p)" class="ncc-fig-edge"/>` + grain(`${id}gp`, P(g.plug), X(-g.lip), Y(top), X(g.W0 + g.lip) - X(-g.lip), Y(g.db) - Y(top), pm, pInk));
   // The surface
   parts.push(`<line x1="${f(lx - 6)}" y1="${f(surfY)}" x2="${f(rx + 6)}" y2="${f(surfY)}" class="ncc-fig-z0"/>`);
-  // Cut out through the lip: dashed at both ends of the backing slab
+  // Cut out along the plug's foot: dashed at both ends of the backing slab, in line with the wall's end
   if (inlay.cutout && inlay.cutout !== 'off') {
     const yA = Y(top) - 5, yB = Y(-g.e) + 5;
     parts.push(`<path d="M${f(X(-g.lip))} ${f(yA)}V${f(yB)}M${f(X(g.W0 + g.lip))} ${f(yA)}V${f(yB)}" class="ncc-fig-path"/>`);
@@ -122,7 +122,7 @@ export function renderSection(inlay, k, L) {
       pill((R0 + X(g.W0 + g.lip)) / 2, yy - 14, `${L(g.lip)} lip`));
   }
   // Notes under it
-  const cutNote = !inlay.cutout || inlay.cutout === 'off' ? 'the lip stays in the board' : inlay.cutout === 'tabs' ? 'cut out through the lip, with tabs' : 'cut out through the lip';
+  const cutNote = !inlay.cutout || inlay.cutout === 'off' ? 'the lip stays in the board' : inlay.cutout === 'tabs' ? 'cut out along the plug\'s foot, with tabs' : 'cut out along the plug\'s foot';
   parts.push(`<text x="${VW / 2}" y="${VH - 58}" class="ncc-fig-note">${L(g.Tp)} pocket board · ${L(g.Tg)} plug board</text>`);
   parts.push(`<text x="${VW / 2}" y="${VH - 40}" class="ncc-fig-note">${cutNote}</text>`);
   const issue = g.issues.includes('pocket') ? 'The pocket is as deep as its board.' : g.issues.includes('backing') ? `Only ${L(g.backing)} of backing is left behind the lip.` : '';

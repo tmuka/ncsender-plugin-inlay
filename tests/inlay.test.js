@@ -163,10 +163,10 @@ test('inlay: the plug can be cut out through its lip, with or without tabs', () 
   const cut = free.ops[2];
   assert.equal(cut.tabs, false);
   assert.ok(cut.zBottom < 0, 'through the stock');
-  // The cut goes round the plug's foot plus the lip: the foot is ~ the drawing (Ø40), so Ø48
+  // The cut goes along the plug's foot, the V-bit's path (about the drawing, Ø40): no lip outside it
   const b = N.clip.bounds(cut.region);
-  assert.ok(Math.abs(b.maxX - b.minX - 48) < 0.5, `${b.maxX - b.minX}`);
-  assert.ok(free.stock.width < 48 + 2 * 5 + 0.5 && free.stock.width > 48, 'the stock is the lip plus the margin');
+  assert.ok(Math.abs(b.maxX - b.minX - 40) < 0.5, `${b.maxX - b.minX}`);
+  assert.ok(Math.abs(free.stock.width - (40 + 2 * 4 + 2 * 5)) < 0.5, `the stock is the cleared ring (4) plus the margin: ${free.stock.width}`);
   // Only the lip is cleared, not the board round it
   assert.ok(N.clip.area(free.ops[0].region) < N.clip.area(none.ops[0].region));
   const tabbed = N.planInlay(a, tools, jobOf(a, { cutout: 'tabs', pad: 4 }), 'plug');
@@ -203,9 +203,9 @@ test('inlay: the plug\'s floor is cleared beside the V-bit path whatever the lip
       const h = at(cx + (R + 1.5) * Math.cos(ang), cy + (R + 1.5) * Math.sin(ang));
       assert.ok(Math.abs(h - 2.2) < 0.05, `pad ${pad}: ${h.toFixed(2)} at ${ang}`);
     }
-    // The cut-out follows the lip asked for: round the foot at pad 0
+    // The cut-out is on the plug's foot, the V-bit's path, whatever the lip (the lip only widens the cleared floor)
     const cb = N.clip.bounds(p.ops[2].region);
-    assert.ok(Math.abs((cb.maxX - cb.minX) - (2 * R + 2 * pad)) < 0.3, `cut-out width ${cb.maxX - cb.minX} at pad ${pad}`);
+    assert.ok(Math.abs((cb.maxX - cb.minX) - 2 * R) < 0.3, `cut-out width ${cb.maxX - cb.minX} at pad ${pad}`);
   }
 });
 
@@ -316,4 +316,28 @@ test('inlay: a laser module or a pin in the Tool Library is never picked as an e
     const clear = p.ops.find((o) => o.kind === 'pocket');
     assert.equal(clear.tool.id, 42, `${part}: ${clear.tool.name}`);
   }
+});
+
+test('inlay: the cut-out is on the V-bit\'s path, so the plug mates into the pocket with no trimming (and the lip does not move it)', () => {
+  const a = ring();
+  for (const pad of [0, 6, 12]) {
+    const plan = N.planInlay(a, tools, jobOf(a, { cutout: 'free', pad }), 'plug');
+    // The cut-out's outline is the plug's foot (the V-bit's path), whatever the lip
+    const foot = plan.ops[1].loops.filter((l) => N.clip.loopArea(l) !== 0); // the V-bit's path, reversed
+    const cutArea = N.clip.area(plan.ops[2].region), footOuter = N.clip.area(N.clip.regions(plan.inlay.shapes.B).map((r) => r[0]));
+    assert.ok(Math.abs(cutArea - footOuter) / footOuter < 1e-3, `pad ${pad}: cut-out ${cutArea} vs foot ${footOuter}`);
+    assert.ok(foot.length > 0);
+    // Run it: just outside the foot the stock is cut through; just inside it the plug stands on its backing
+    const p = N.toolpaths(plan);
+    const { hm } = N.simulate(p, 0.1);
+    const B = N.clip.bounds(plan.inlay.shapes.B), R = (B.maxX - B.minX) / 2, cx = (B.minX + B.maxX) / 2, cy = (B.minY + B.maxY) / 2;
+    const at = (r, ang) => hm.h[Math.round((cy + r * Math.sin(ang) - hm.y0) / hm.cell) * hm.nx + Math.round((cx + r * Math.cos(ang) - hm.x0) / hm.cell)];
+    for (const ang of [0.4, 1.9, 3.5, 5.0]) { // away from the tabs (none here: free) and the counter
+      assert.ok(at(R + 0.6, ang) < 0.05, `pad ${pad}: outside the foot ${at(R + 0.6, ang)}`);
+      assert.ok(at(R - 0.6, ang) > 6 - 2.8 - 0.05, `pad ${pad}: inside the foot ${at(R - 0.6, ang)}`);
+    }
+  }
+  // Not cut out, the lip stays
+  const off = N.planInlay(a, tools, jobOf(a, { cutout: 'off', pad: 6 }), 'plug');
+  assert.ok(!off.ops.some((o) => o.kind === 'cutout'));
 });

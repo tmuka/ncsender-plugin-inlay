@@ -35,8 +35,8 @@ Settings (the dialog's "Inlay" card):
 | d | pocket depth (the floor) | 3 mm |
 | g | glue gap: the plug's face sits this far above the pocket floor | 0.2 mm |
 | e | extra plug height: the plug stands proud of the surface by about this, sanded off later | 1 mm |
-| pad (the lip) | how far the plug's cleared floor reaches past the plug: the flange of backing round it | 6 mm |
-| cutout | the plug: off (lip stays in the board), free (cut out through the lip), tabs (4 tabs) | off |
+| pad (the lip) | how far the plug's cleared floor reaches past the plug (at least 3 mm and the cutters' width); with no cut-out it is the lip left in the board | 6 mm |
+| cutout | the plug: off (lip stays in the board), free (cut out along its foot), tabs (4 tabs) | off |
 
 **Pocket** (stock thickness Tf, zero on top):
 
@@ -54,11 +54,13 @@ Settings (the dialog's "Inlay" card):
    0.2 mm). With nothing cleared beside the V-bit's path (a lip of 0, or too small for any end mill) the V-bit cut a
    groove with wood standing on both sides (seen on the Pi, test.2); the ring prevents it.
 5. V-bit, tip at depth d - g, follows B's outline (outside, as an outside cut). Its cone at the top surface reaches P.
-6. Optional cut-out (last, it frees the piece): the end mill goes round B outset by pad, through the stock, with or
-   without tabs. The plug is then a piece on a flange of backing, `pad` wide (the **lip**), for a bandsaw or a flush trim
-   router (its bearing rides on the plug's vertical foot, the extra height). Without it the lip stays in the board.
-   The cut-out goes round B outset by `pad` itself (a lip of 0: right along the plug's foot, which is where the V-bit's
-   deepest point is). Tabs are no taller than 60 % of the backing under the lip (T - dm), so they stand in the lip and not in the air.
+6. Optional cut-out (last, it frees the piece): the end mill cuts the plug out **along its foot, B: the V-bit's
+   path, where the plug is widest and its wall ends** (the red line in the user's screenshot, 2026-12-16), with or without
+   tabs. The piece's side is then flush with the wall the V-bit made, so it mates into the pocket as cut. An earlier version cut
+   out at `pad` beyond B and left a flange wider than the pocket's opening (the yellow line), which needed trimming. The
+   cleared floor round B is `pad` wide, at least 3 mm and wider than both the clearing end mill and the cut-out end mill
+   (so the kerf lies wholly in the cleared floor). Not cut out, the `pad` lip stays in the board for a bandsaw or a flush trim
+   router. Tabs are no taller than 60 % of the backing (T - dm).
 
 Why it fits: the pocket's outline at depth z is S inset by z·k; the plug's outline at height h above its face
 is P outset by h·k. Seat the plug with its face at depth d − g: the pocket's outline there is S inset by (d − g)·k = P,
