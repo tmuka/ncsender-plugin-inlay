@@ -49,12 +49,16 @@ Settings (the dialog's "Inlay" card):
 1. P = S inset by (d − g)·k. This is the plug's face outline (a little larger than F: it sits g above the floor).
 2. dm = d − g + e: the depth of the cut, which is the plug's height.
 3. B = P outset by dm·k. This is the plug's outline at the bottom of the cut.
-4. Flat end mill clears the lip, (B outset by pad) minus B, to depth dm. The walls at B.
+4. Flat end mill clears a ring round B, (B outset by the ring) minus B, to depth dm. The walls at B. The ring is `pad` wide
+   but never under 3 mm and never narrower than the end mill that clears it (the bit that clears a 6 mm ring, plus
+   0.2 mm). With nothing cleared beside the V-bit's path (a lip of 0, or too small for any end mill) the V-bit cut a
+   groove with wood standing on both sides (seen on the Pi, test.2); the ring prevents it.
 5. V-bit, tip at depth d - g, follows B's outline (outside, as an outside cut). Its cone at the top surface reaches P.
 6. Optional cut-out (last, it frees the piece): the end mill goes round B outset by pad, through the stock, with or
    without tabs. The plug is then a piece on a flange of backing, `pad` wide (the **lip**), for a bandsaw or a flush trim
    router (its bearing rides on the plug's vertical foot, the extra height). Without it the lip stays in the board.
-   Tabs are no taller than 60 % of the backing under the lip (T - dm), so they stand in the lip and not in the air.
+   The cut-out goes round B outset by `pad` itself (a lip of 0: right along the plug's foot, which is where the V-bit's
+   deepest point is). Tabs are no taller than 60 % of the backing under the lip (T - dm), so they stand in the lip and not in the air.
 
 Why it fits: the pocket's outline at depth z is S inset by z·k; the plug's outline at height h above its face
 is P outset by h·k. Seat the plug with its face at depth d − g: the pocket's outline there is S inset by (d − g)·k = P,

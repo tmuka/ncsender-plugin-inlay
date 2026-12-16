@@ -15,40 +15,13 @@ const flipY = (l) => l.map(([x, y]) => [x, y]);
 
 const options = [];
 
-// 1. A plug above its pocket, in 3D (isometric: x runs down to the right, y down to the left)
-{
-  const H = 70, W = 220, D = 220;            // the block
-  const o = 52, fl = 78, depth = 44;          // the pocket: opening inset, floor inset, depth (slope 26 over 44)
-  const zt = H + 118, zb = zt - depth, slab = 18; // the plug: its face-down end at zb, its wide end at zt
-  const P = (x, y, z) => [(x - y) * 0.866, (x + y) * 0.5 - z];
-  const quad = (pts, fill, extra = '') => `<polygon points="${pts.map(([x, y, z]) => P(x, y, z).map((v) => v.toFixed(1)).join(',')).join(' ')}" fill="${fill}" ${extra}/>`;
-  const edge = 'stroke="#fff" stroke-opacity=".35" stroke-width="2" stroke-linejoin="round"';
-  const body = [
-    // block: the right face (x = W), the left face (y = D), the top
-    quad([[W, 0, H], [W, D, H], [W, D, 0], [W, 0, 0]], '#3f2619', edge),
-    quad([[0, D, H], [W, D, H], [W, D, 0], [0, D, 0]], '#4c2f20', edge),
-    quad([[0, 0, H], [W, 0, H], [W, D, H], [0, D, H]], '#8a5c3d', edge),
-    // the pocket: opening, floor, and the two walls you can see (the far ones)
-    quad([[o, o, H], [W - o, o, H], [W - o, D - o, H], [o, D - o, H]], '#2a1a11'),
-    quad([[o, o, H], [o, D - o, H], [fl, D - fl, H - depth], [fl, fl, H - depth]], '#6b4429'),
-    quad([[o, o, H], [W - o, o, H], [W - fl, fl, H - depth], [fl, fl, H - depth]], '#573520'),
-    quad([[fl, fl, H - depth], [W - fl, fl, H - depth], [W - fl, D - fl, H - depth], [fl, D - fl, H - depth]], '#3b2417'),
-    // a shadow of the plug on the block
-    `<polygon points="${[[o + 6, o + 6, H], [W - o + 6, o + 6, H], [W - o + 6, D - o + 6, H], [o + 6, D - o + 6, H]].map(([x, y, z]) => P(x, y, z).map((v) => v.toFixed(1)).join(',')).join(' ')}" fill="#000" opacity=".0"/>`,
-    // the plug: sloped sides, then its backing slab on top
-    quad([[W - o, o, zt], [W - o, D - o, zt], [W - fl, D - fl, zb], [W - fl, fl, zb]], '#d9bf86', edge),
-    quad([[o, D - o, zt], [W - o, D - o, zt], [W - fl, D - fl, zb], [fl, D - fl, zb]], '#c8aa6c', edge),
-    quad([[W - o, o, zt + slab], [W - o, D - o, zt + slab], [W - o, D - o, zt], [W - o, o, zt]], '#e6cf9c', edge),
-    quad([[o, D - o, zt + slab], [W - o, D - o, zt + slab], [W - o, D - o, zt], [o, D - o, zt]], '#d4b678', edge),
-    quad([[o, o, zt + slab], [W - o, o, zt + slab], [W - o, D - o, zt + slab], [o, D - o, zt + slab]], '#f7e8c2', edge),
-  ].join('');
-  // Fit into the 512 square: measure, scale, centre
-  const pts = [[0, 0, 0], [W, 0, 0], [W, D, 0], [0, D, 0], [0, 0, H], [W, 0, zt + slab], [0, D, zt + slab], [W, D, zt + slab], [0, 0, zt + slab]].map(([x, y, z]) => P(x, y, z));
-  const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
-  const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), k = 392 / Math.max(w, h);
-  const tx = 256 - ((Math.max(...xs) + Math.min(...xs)) / 2) * k, ty = 262 - ((Math.max(...ys) + Math.min(...ys)) / 2) * k;
-  options.push(['Plug and pocket, in 3D', frame('#1971c2', `<g transform="translate(${(tx + 8).toFixed(1)} ${(ty + 14).toFixed(1)}) scale(${k.toFixed(3)})">${body}</g><path d="M440 150V228M416 206l24 24 24-24" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>`)]);
-}
+// 1. A plug above its pocket, in section
+options.push(['Plug and pocket, in section', frame('#1971c2', `
+  <polygon points="80,270 168,270 208,330 304,330 344,270 432,270 432,410 80,410" fill="${WALNUT}"/>
+  <polygon points="80,270 168,270 208,330 304,330 344,270 432,270 432,284 336,284 296,344 216,344 176,284 80,284" fill="${WALNUT2}" opacity=".55"/>
+  <rect x="168" y="120" width="176" height="26" fill="${MAPLE}"/>
+  <polygon points="168,146 344,146 304,206 208,206" fill="${MAPLE}"/>
+  <path d="M256 222v34M240 242l16 16 16-16" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>`)]);
 
 // 2. Positive and negative: an E in each wood
 options.push(['Two woods, one E', frame('#2f9e44', `

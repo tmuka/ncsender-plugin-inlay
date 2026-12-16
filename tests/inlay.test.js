@@ -186,3 +186,22 @@ test('inlay: the plug can be cut out through its lip, with or without tabs', () 
   assert.ok(level(tabbed, h) >= 4, 'the tool rides at the tab height over each tab');
   assert.equal(level(free, h), 0, 'no tabs: it stays down');
 });
+
+test('inlay: the plug\'s floor is cleared beside the V-bit path whatever the lip, even 0', () => {
+  const a = ring();
+  for (const pad of [0, 1, 6]) {
+    const p = N.toolpaths(N.planInlay(a, tools, jobOf(a, { pad, cutout: 'tabs' }), 'plug'));
+    assert.deepEqual(p.ops.map((o) => o.kind), ['pocket', 'inlayv', 'cutout'], `pad ${pad}`);
+    // Simulate the clearing alone: the floor 1.5 mm past the plug's foot is down at the floor (T - dm = 2.2)
+    const hm = N.simulate({ ...p, ops: p.ops.slice(0, 1) }, 0.1).hm;
+    const foot = N.clip.bounds(p.inlay.shapes.B), cx = (foot.minX + foot.maxX) / 2, cy = (foot.minY + foot.maxY) / 2, R = (foot.maxX - foot.minX) / 2;
+    const at = (x, y) => hm.h[Math.round((y - hm.y0) / hm.cell) * hm.nx + Math.round((x - hm.x0) / hm.cell)];
+    for (const ang of [0, 1.1, 2.3, 4.0, 5.2]) {
+      const h = at(cx + (R + 1.5) * Math.cos(ang), cy + (R + 1.5) * Math.sin(ang));
+      assert.ok(Math.abs(h - 2.2) < 0.05, `pad ${pad}: ${h.toFixed(2)} at ${ang}`);
+    }
+    // The cut-out follows the lip asked for: round the foot at pad 0
+    const cb = N.clip.bounds(p.ops[2].region);
+    assert.ok(Math.abs((cb.maxX - cb.minX) - (2 * R + 2 * pad)) < 0.3, `cut-out width ${cb.maxX - cb.minX} at pad ${pad}`);
+  }
+});

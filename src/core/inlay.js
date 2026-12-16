@@ -31,6 +31,7 @@ export const INLAY_DEFAULTS = {
 };
 
 const TINY = 0.01; // mm²
+const MIN_RING = 3; // mm: the plug's floor is always cleared this far past its foot, so the V-bit cuts only the plug's side
 const half = (t) => (t.angle * Math.PI) / 360;
 const fluteOk = (tool, depth) => !tool.fluteLength || tool.fluteLength + 1e-6 >= depth;
 
@@ -130,11 +131,18 @@ export function planInlay(a, tools, job, part, limits = {}) {
   else if (droppedPct > 3) warnings.push({ kind: 'thin', text: `Parts of the drawing narrower than ${L(2 * d * k)} (${Math.round(droppedPct)} % of its area) are not cut: a V-bit ${L(d)} deep needs room. Use a shallower depth or a sharper bit to keep them.` });
 
   // The cut area and the stock round it
-  const flatRegion = part === 'pocket' ? g.F : (() => {
-    const outer = C.regions(g.B).map((r) => r[0]);
-    return C.cleanLoops(C.difference(C.offset(outer, inlay.pad), g.B), TINY);
-  })();
-  const reach = part === 'pocket' ? g.S : C.offset(C.regions(g.B).map((r) => r[0]), inlay.pad);
+  // The plug: the floor is cleared round its foot, at least MIN_RING wide whatever the lip: with nothing
+  // cleared beside the V-bit's path it would cut a groove with wood standing on both sides
+  const outerB = C.regions(g.B).map((r) => r[0]);
+  const ringOf = (w) => C.cleanLoops(C.difference(C.offset(outerB, w), g.B), TINY);
+  let ring = Math.max(inlay.pad, MIN_RING);
+  if (part === 'plug' && g.F.length) {
+    // ... and wide enough for the end mill that will clear it: the bit that clears a 6 mm ring, plus a hair
+    const probe = flatFor(tools, ringOf(Math.max(inlay.pad, 6)), g.dm, material).tool;
+    if (probe) ring = Math.max(ring, probe.diameter + 0.2);
+  }
+  const flatRegion = part === 'pocket' ? g.F : ringOf(ring);
+  const reach = part === 'pocket' ? g.S : C.offset(outerB, ring);
   const b = reach.length ? bbox(reach) : { minX: 0, minY: 0, maxX: a.size[0], maxY: a.size[1] };
   const m = inlay.margin;
   const stock = { minX: b.minX - m, minY: b.minY - m, maxX: b.maxX + m, maxY: b.maxY + m, bottom: 0, top: T, thickness: T };

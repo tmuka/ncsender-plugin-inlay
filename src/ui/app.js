@@ -577,7 +577,7 @@ export function mountApp(root, host, engine) {
         ${field('depth', 'Pocket depth', 'How deep the pocket goes. A V-bit this deep must be wide enough.')}
         ${field('gap', 'Glue gap', 'The plug sits this far above the pocket floor, for glue.')}
         ${field('extra', 'Extra plug height', 'The plug stands this far proud of the pocket: plane or sand it flush.')}
-        ${field('pad', 'Lip round the plug', 'The plug\u2019s floor is cleared this far past the plug, leaving a lip of backing to hold, saw or flush-trim.')}
+        ${field('pad', 'Lip round the plug', 'The cut-out goes this far past the plug\u2019s foot, leaving a lip of backing to hold, saw or flush-trim. 0: right along the foot. The floor beside the plug is always cleared at least 3 mm.')}
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Cut the plug out</div><div class="ncc-row-sub">${{ off: 'No: the lip stays in the board (saw or trim it yourself).', free: 'Through the lip, so the plug comes free.', tabs: 'Through the lip, leaving 4 tabs to snap or saw.' }[i.cutout] || ''}</div></div>
           <div class="ncc-seg" role="group" aria-label="Cut the plug out">${[['off', 'No'], ['free', 'Cut out'], ['tabs', 'With tabs']].map(([v, l]) => `<button type="button" class="${i.cutout === v ? 'sel' : ''}" data-inlay-cutout="${v}">${l}</button>`).join('')}</div></div>
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">V-bit angle</div><div class="ncc-row-sub">The nearest in your Tool Library. Both parts use the same bit.</div></div>
@@ -1193,7 +1193,7 @@ export function mountApp(root, host, engine) {
     }
     if (t.dataset.inlay) {
       const v = textToMm(t.value, imperial()), [k1, k2] = t.dataset.inlay.split('.');
-      if (v != null && Number.isFinite(v) && v >= (k1 === 'gap' || k1 === 'extra' ? 0 : 0.01)) { if (k2) S.job.inlay[k1][k2] = v; else S.job.inlay[k1] = v; }
+      if (v != null && Number.isFinite(v) && v >= (k1 === 'gap' || k1 === 'extra' || k1 === 'pad' ? 0 : 0.01)) { if (k2) S.job.inlay[k1][k2] = v; else S.job.inlay[k1] = v; }
       syncMaterial();
       return changed();
     }
