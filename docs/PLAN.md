@@ -173,6 +173,20 @@ files and do it the same way. (The same block would let ncCut2D reopen a drawing
   Not changed: a clearing bit picked for one part applies to the other part's matching step (the user asked for
   that earlier).
 
+- **Review round 2, 2026-12-17** (a fresh agent; "not satisfied": TONY, el, ornament clean, but a notch family
+  was not). Fixed:
+  - narrow legs meeting a wide floor at a notch (by width; 35 of 45 variants up to 0.9 mm short): corner climbs
+    take their bisector from points 0.3 mm away, merge corners across the loop's start, and move each point across
+    the walk to the true centre line (inside S only); centre lines are built on S 0.01 mm in (round joins), so they
+    reach between two inside corners. Sweep: 0 of 45 short.
+  - centre lines split for keep are bridged over skipped stretches under 3 mm (TONY: 339 pieces to 25).
+  - a V-bit-only floor over 100 mm across was left standing in the middle (the rings stopped 50 mm in).
+  - bad ('notool') plan warnings fail step 4's checks and Save all three.
+  - links lifted over the part go to the usual 3 mm clearance; rest rings are cut area by area from the edge in.
+  - planning: bucketed distances for the plug's rings; the region, the shapes and the plug's ring (for Surface)
+    kept per drawing. Wording: Surface's wood, the drop screen, the glue gap's 0.1 mm for narrow strokes.
+  Not done (ideas): per-stretch level counts for the plug's V wall (about 12 %), a setting for RIDGE.
+
 ## Known limits (prototype)
 
 - **Narrow places: depth by width** (built 2026-12-16, `inlay.depthBy` 'width', the default; 'fixed' is the old way,

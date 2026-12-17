@@ -667,3 +667,23 @@ test('round 1: Surface covers the plug\'s whole cleared ring', () => {
   const ringArea = N.clip.area(N.clip.offset(foot, plug.inlay.ring));
   assert.ok(N.clip.area(surf.ops[0].region) >= ringArea - 1, `${N.clip.area(surf.ops[0].region)} < ${ringArea}`);
 });
+
+// From review round 2 (2026-12-17)
+test('round 2: narrow legs meeting a bar at a notch (by width): the pocket is cut deep enough there and the plug seats', () => {
+  // The reviewer's worst: up to 0.9 mm short where the floor's spike points into the notch
+  for (const [w, lean, leg] of [[6, 9, 5], [4, 9, 4], [3, 6, 3]]) {
+    const L = 20 - w / 2, R = 20 + w / 2;
+    const a = analyse([lwpoly('A', [[0, 30], [L, 30], [L - lean - leg, 0], [L - lean, 0], [20, 27.5], [R + lean, 0], [R + lean + leg, 0], [R, 30], [40, 30], [40, 42], [0, 42]], true)]);
+    const r = fit(a, 0.05, { ...N.defaultJob(a, 19), inlay: {} });
+    assert.ok(r.worst <= 0.15, `mouth ${w} lean ${lean} leg ${leg}: worst overlap ${r.worst.toFixed(3)} mm`);
+  }
+});
+
+test('round 2: a floor over 100 mm across, cleared by the V-bit alone (no end mill fits), is cut to its middle', () => {
+  const a = analyse([lwpoly('A', [[0, 0], [110, 0], [110, 110], [0, 110]], true)]);
+  const kit = N.normalizeTools(LIBRARY.filter((t) => t.type !== 'flat'));
+  const p = N.planInlay(a, kit, jobOf(a, { depth: 3 }), 'pocket');
+  const { hm } = N.simulate(N.toolpaths(p), 0.5);
+  const mid = hm.h[Math.round((55 - hm.y0) / hm.cell) * hm.nx + Math.round((55 - hm.x0) / hm.cell)] - hm.top;
+  assert.ok(mid <= -(3 - 0.2) + 0.05, `the middle stands at ${mid.toFixed(2)} (the plug's face at -2.8)`);
+});

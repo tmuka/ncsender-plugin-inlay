@@ -263,8 +263,9 @@ function pocket(path, region, r, fd, zTop, zBottom, allowance, lift = null, entr
         if (!linkClear(from, next.at(s), allowed)) {
           // Something is in the way: lift and come down on the next loop
           [sx, sy] = next.at(s);
-          // (in 2D what's in the way is an island of the part: it stands to the stock's top, not just above the last level)
-          const up = path.travel ? Math.max(zFrom + 1, Math.min(lift ?? Infinity, path.travel({ x: from[0], y: from[1] }, { x: sx, y: sy }))) : lift ?? zTop + 1;
+          // (in 2D what's in the way is an island of the part: it stands to the stock's top, not just above the last level;
+          // the usual clearance over it, for a board not quite flat)
+          const up = path.travel ? Math.max(zFrom + 1, Math.min(lift ?? Infinity, path.travel({ x: from[0], y: from[1] }, { x: sx, y: sy }))) : lift ?? zTop + CLEAR;
           path.rapid(from[0], from[1], up);
           path.rapid(sx, sy, up);
           const safe = Math.max(zFrom, entry ? entry(sx, sy) : zFrom) + 1;
@@ -679,7 +680,8 @@ function onLine(path, lines, fd, zTop, zBottom) {
 // to where the ramp began.
 function vRest(path, loops, fd, zTop) {
   const ramp = Math.tan(((fd.rampAngle || 15) * Math.PI) / 180);
-  for (const pts of nearestFirst(loops.map((l) => [l]), path.at).map((g) => g[0])) {
+  // (in the planner's order, each offset's rings before the next one in: each ring cuts a band beside the last)
+  for (const pts of loops) {
     const n = pts.length, [x0, y0, z0] = pts[0];
     let len = 0;
     for (let i = 0; i < n; i++) len += Math.hypot(pts[(i + 1) % n][0] - pts[i][0], pts[(i + 1) % n][1] - pts[i][1]);

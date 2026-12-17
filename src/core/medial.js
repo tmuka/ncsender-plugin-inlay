@@ -116,12 +116,19 @@ export function centreLines(S, maxR, { step = 0.15, minAngle = (20 * Math.PI) / 
   if (!keep) return paths;
   // keep, point by point along the lines (0.2 mm apart, each with its true distance): a line from a place to keep
   // into one to skip (a narrow arm running into a floor) keeps its part up to where it's covered
+  // A stretch to skip shorter than BRIDGE between two to keep is run through anyway (it's cut already, and its depth
+  // is from its distance too): cheaper than a retract and a plunge, which a line cut into slivers would make
+  const BRIDGE = 3;
   const kept = [];
   for (const p of paths) {
-    let cur = [];
+    let cur = [], gap = [], gapLen = 0;
     const add = (x, y, r) => {
-      if (out.inside(x, y) && keep(x, y, r)) cur.push([x, y, r]);
-      else { if (cur.length > 1) kept.push(cur); cur = []; }
+      const ok = out.inside(x, y), want = ok && keep(x, y, r);
+      if (want) { if (cur.length && gap.length && gapLen < BRIDGE) cur.push(...gap); else if (gap.length && cur.length > 1) { kept.push(cur); cur = []; } else if (gap.length) cur = []; gap = []; gapLen = 0; cur.push([x, y, r]); return; }
+      if (!ok) { if (cur.length > 1) kept.push(cur); cur = []; gap = []; gapLen = 0; return; }
+      const prev = gap.length ? gap[gap.length - 1] : cur[cur.length - 1];
+      if (prev) gapLen += Math.hypot(x - prev[0], y - prev[1]);
+      gap.push([x, y, r]);
     };
     for (let i = 0; i < p.length; i++) {
       if (i) {
@@ -131,6 +138,7 @@ export function centreLines(S, maxR, { step = 0.15, minAngle = (20 * Math.PI) / 
       add(p[i][0], p[i][1], p[i][2]);
     }
     if (cur.length > 1) kept.push(cur);
+    else if (cur.length === 1 && gap.length) kept.push([...cur, ...gap.slice(0, 1)]);
   }
   return kept;
 }

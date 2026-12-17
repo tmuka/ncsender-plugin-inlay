@@ -454,7 +454,7 @@ export function mountApp(root, host, engine) {
       return `<div class="ncc-drop" data-drop>
         <div class="ncc-drop-icon">${ICONS.upload}</div>
         <h2>Drop a DXF, SVG, PDF or AI file here</h2>
-        <p>A drawing to size, from Fusion, Inkscape, Illustrator, LibreCAD or QCAD. Each shape gets a cut: <strong>Outer (part)</strong>, <strong>Inner (perimeter)</strong>, <strong>Inner (clearing)</strong> or <strong>On the line</strong>.</p>
+        <p>A drawing to size, from Fusion, Inkscape, Illustrator, LibreCAD or QCAD. Every closed shape is inlaid: a pocket in one board and a plug, mirrored, in another, then a pass to surface it flush.</p>
         <label class="ncc-btn" style="display: inline-flex; align-items: center; gap: 8px">Open file<input type="file" accept="${ACCEPT}" data-file hidden></label>
         ${S.error ? `<div class="ncc-hint bad" style="max-width: 520px">${ICONS.warn}<span>${esc(S.error)}</span></div>` : ''}
         ${recentList().length ? `<div class="ncc-recent"><div class="ncc-recent-h">Recent drawings <span>kept in this browser</span></div>
@@ -618,7 +618,7 @@ export function mountApp(root, host, engine) {
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Depth</div><div class="ncc-row-sub">${byWidth(i) ? 'By width: a V-carve. Each place as deep as its width lets the V-bit go, narrow strokes along their centre lines, so none is left out and thin drawings carve fast. Wide areas stop at the max and get a flat floor.' : 'Fixed: one depth everywhere, the floor cleared flat. Shapes narrower than the V at that depth are left out.'}</div></div>
           <div class="ncc-seg" role="group" aria-label="Depth">${[['width', 'By width'], ['fixed', 'Fixed']].map(([v, l]) => `<button type="button" class="${(byWidth(i) ? 'width' : 'fixed') === v ? 'sel' : ''}" data-inlay-depthby="${v}">${l}</button>`).join('')}</div></div>
         ${byWidth(i) ? maxDepthField(i) : field('depth', 'Pocket depth', 'How deep the pocket goes. A V-bit this deep must be wide enough.')}
-        ${field('gap', 'Glue gap', 'The plug sits this far above the pocket floor: room for glue, and it never bottoms out. The plug\u2019s V wall is the pocket depth less this.')}
+        ${field('gap', 'Glue gap', 'The plug sits this far above the pocket floor: room for glue, and it never bottoms out. The plug\u2019s V wall is the pocket depth less this. Where a stroke is too narrow for a floor (by width), the plug\u2019s ridge stops 0.1 mm short of the groove\u2019s bottom instead.')}
         ${field('extra', 'Surface gap', 'The plug\u2019s backing stands this far above the pocket board, so glue doesn\u2019t bond them there. Surface it flush after gluing.')}
         ${lipField(i)}
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Cut the plug out</div><div class="ncc-row-sub">${{ off: 'No: the lip stays in the board. Saw the plug free inside the cleared lip before gluing: the board beyond it stands as high as the plug\u2019s face and would hold it out of the pocket.', free: 'Along the plug\u2019s foot (the V-bit\u2019s path), so it mates into the pocket as cut.', tabs: 'Along the plug\u2019s foot, leaving 4 tabs to snap or saw.' }[i.cutout] || ''}</div></div>
@@ -705,7 +705,7 @@ export function mountApp(root, host, engine) {
     // Two even columns: what the stock is on the left, where zero is on the right
     return `
       <div class="ncc-col ncc-half">
-        <div class="ncc-card">${partSwitch()}<div class="ncc-row-sub">${{ pocket: 'The pocket is cut in this board, face up.', plug: 'The plug is cut in this board from its face, mirrored left to right: turn it over to glue it in.', surface: 'After the plugs are glued in: this takes their backing and the surface gap off, flush with the pocket board. It is the pocket board, so its wood and thickness are the pocket\u2019s.' }[j.inlayPart]}</div></div>
+        <div class="ncc-card">${partSwitch()}<div class="ncc-row-sub">${{ pocket: 'The pocket is cut in this board, face up.', plug: 'The plug is cut in this board from its face, mirrored left to right: turn it over to glue it in.', surface: 'After the plugs are glued in: this takes their backing and the surface gap off, flush with the pocket board. Its thickness is the pocket board\u2019s (Z zero on its surface); the wood it cuts is the plug board\u2019s backing, so the wood here is the plug\u2019s.' }[j.inlayPart]}</div></div>
         <div class="ncc-card ncc-mat-card"><div class="ncc-label">Material</div><div class="ncc-picks ncc-mats">${mats}</div></div>
         <div class="ncc-card">
           <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title">Stock</div><div class="ncc-row-sub">${esc(PARTS[j.inlayPart])}: the cut area and ${L(j.inlay.margin)} on every side.</div></div></div>
@@ -1147,6 +1147,8 @@ export function mountApp(root, host, engine) {
       items.push(used.every((t) => t.fluteLength)
         ? { state: 'ok', text: 'Every tool is long enough for its depth' }
         : { state: 'info', text: 'Some tools have no cutting length in the Tool Library, so their depth isn’t checked.' });
+      // The plan's own problems (no tool, a glue gap past the depth, a board too thin): a program with one is not loaded
+      for (const w of p.warnings.filter((x) => x.kind === 'notool')) items.push({ state: 'bad', text: w.text });
       // Below the board's bottom (the cut-out aside, which is meant to): the board is too thin for its cut
       const deep = tooDeep(p);
       if (deep.length) items.push({ state: 'bad', text: `${deep.map((o) => o.label).join(', ')} go${deep.length > 1 ? '' : 'es'} below the bottom of the ${L(p.stock.thickness)} board, into the spoilboard. Use thicker wood or a shallower depth.` });
@@ -1478,6 +1480,8 @@ export function mountApp(root, host, engine) {
         // (as Load: a program whose fast moves go into the material is not saved)
         if (r.collisions?.length) throw new Error(`the ${part} program has ${r.collisions.length} fast move${r.collisions.length > 1 ? 's' : ''} into the material; nothing more was saved`);
         if (tooDeep(r.plan).length) throw new Error(`the ${part} program cuts below its board's bottom (the board is too thin); nothing more was saved`);
+        const bad = r.plan.warnings.find((w) => w.kind === 'notool');
+        if (bad) throw new Error(`the ${part} program: ${bad.text} Nothing more was saved`);
         const path = await freePath(programName(part));
         const saved = await api.post('/api/gcode-files/file/save', { path, content: r.gcode });
         if (!saved.ok) throw new Error(`save failed (${saved.status})`);

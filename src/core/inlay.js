@@ -61,7 +61,14 @@ export function inlayOf(job) {
 
 // The drawing as one region: closed shapes, nested even-odd. mirror: left to
 // right within the drawing's width (the plug).
+// (both are kept per drawing: the lip candidates, the plug and Surface plan the same shapes again)
+const regionCache = new WeakMap(), shapeCache = new WeakMap();
 export function inlayRegion(a, mirror = false) {
+  const c = regionCache.get(a) || {};
+  regionCache.set(a, c);
+  return (c[mirror] ||= inlayRegionOf(a, mirror));
+}
+function inlayRegionOf(a, mirror) {
   const W = a.size[0];
   const loops = a.loops.filter(Boolean).map((l) => (mirror ? l.map(([x, y]) => [W - x, y]).reverse() : l));
   return C.cleanLoops(C.unionEvenOdd(loops), TINY);
@@ -70,7 +77,14 @@ export function inlayRegion(a, mirror = false) {
 // The outlines of both parts, in the part's own coordinates.
 // k: the wall's run per depth. Returns S, F (the pocket floor), P (the
 // plug's face), B (the plug's foot) and dm (the plug's height).
-export function inlayShapes(S, { depth: d, gap: g, extra: e }, k, width = false) {
+export function inlayShapes(S, opts, k, width = false) {
+  const key = `${opts.depth}|${opts.gap}|${opts.extra}|${k}|${width}`;
+  const c = shapeCache.get(S) || new Map();
+  shapeCache.set(S, c);
+  if (!c.has(key)) { if (c.size > 8) c.clear(); c.set(key, inlayShapesOf(S, opts, k, width)); }
+  return c.get(key);
+}
+function inlayShapesOf(S, { depth: d, gap: g, extra: e }, k, width) {
   const F = C.cleanLoops(C.offset(S, -d * k), TINY);
   const db = d - g;      // the plug's sloped wall: as tall as the pocket's, less the gap
   const dm = db + e;     // the whole cut: the wall, then the vertical foot
@@ -96,40 +110,49 @@ const CORNER_MIN = 0.03;
 const V_AREA = 6; // mm2: what a V-bit pass may take out of solid wood (its levels)
 const RIDGE = 0.1; // mm
 function cornerWalks(F, S, d, k) {
-  const inside = (x, y) => S.reduce((n, l) => n + (C.pointInLoop([x, y], l) ? 1 : 0), 0) % 2 === 1;
+  const so = new Outline(S);
   const out = [];
   for (const l of F) {
     const n = l.length;
-    // (the turn is measured to points 0.05 mm or more away: the offsets' rounding to the micrometre leaves zigzags
-    // between points a hair apart that would read as sharp corners)
+    // (the turn is measured to points 0.3 mm or more away: the offsets' rounding to the micrometre leaves zigzags
+    // between points a hair apart, and a spike in the floor comes as two corners a hair apart, each with a shoulder
+    // that would turn its bisector off the spike's axis)
     const far = (i, dir) => {
-      for (let j = 1; j < n; j++) { const q = l[(i + dir * j + n * j) % n]; if (Math.hypot(q[0] - l[i][0], q[1] - l[i][1]) >= 0.05) return q; }
+      for (let j = 1; j < n; j++) { const q = l[(i + dir * j + n * j) % n]; if (Math.hypot(q[0] - l[i][0], q[1] - l[i][1]) >= 0.3) return q; }
       return l[(i + dir + n) % n];
     };
-    let last = null;
+    const starts = [];
     for (let i = 0; i < n; i++) {
       const [px, py] = far(i, -1), [cx, cy] = l[i], [nx, ny] = far(i, 1);
-      if (last && Math.hypot(cx - last[0], cy - last[1]) < 0.05) continue; // the same corner, a point over
+      if (starts.some(([sx, sy]) => Math.hypot(cx - sx, cy - sy) < 0.3)) continue; // the same corner, a point over (round the loop's start too)
       let ax = cx - px, ay = cy - py, bx = nx - cx, by = ny - cy;
       const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
       if (la < 1e-9 || lb < 1e-9) continue;
       ax /= la; ay /= la; bx /= lb; by /= lb;
       if (ax * by - ay * bx <= 1e-9) continue; // a left turn: the area is on the left, so an outside corner
       const sinHalf = Math.sqrt(Math.max(0, (1 + (ax * bx + ay * by)) / 2)); // sin of half the inside angle
-      const r0 = Math.min(d * k, distTo(S, cx, cy));
+      const r0 = Math.min(d * k, so.dist(cx, cy));
       if (sinHalf < 1e-6 || r0 / sinHalf - r0 < CORNER_MIN) continue;
       let ux = ax - bx, uy = ay - by;
       const lu = Math.hypot(ux, uy); ux /= lu; uy /= lu;
       const reach = r0 / sinHalf, steps = Math.max(1, Math.ceil(reach / 0.2));
       const pts = [[cx, cy, Math.min(d, r0 / k)]];
+      // Each point is moved across the walk to where it's farthest from the outline (within 0.4 mm): the true
+      // centre line, which a notch's shoulders can turn away from the bisector. Its depth is from that distance, so
+      // the cone never cuts past the outline wherever it is.
+      let x = cx, y = cy;
       for (let j = 1; j <= steps; j++) {
-        const x = cx + (ux * reach * j) / steps, y = cy + (uy * reach * j) / steps;
-        if (!inside(x, y) && j < steps) break;
-        const z = j === steps ? 0 : Math.min(d, distTo(S, x, y) / k);
+        x += (ux * reach) / steps; y += (uy * reach) / steps;
+        let best = so.dist(x, y), bt = 0;
+        for (let t = -0.4; t <= 0.4 + 1e-9; t += 0.05) { const qx = x - uy * t, qy = y + ux * t, q = so.dist(qx, qy); if (q > best + 1e-9 && so.inside(qx, qy)) { best = q; bt = t; } }
+        x -= uy * bt; y += ux * bt;
+        // (the last step ends on the drawing's corner, on its outline: depth 0 there)
+        if (j < steps && !so.inside(x, y)) break;
+        const z = j === steps ? Math.min(d, so.dist(x, y) / k) : Math.min(d, best / k);
         pts.push([x, y, z]);
         if (z < 1e-3) break;
       }
-      if (pts.length > 1) { out.push(pts); last = [cx, cy]; }
+      if (pts.length > 1) { out.push(pts); starts.push([cx, cy]); }
     }
   }
   return out;
@@ -260,23 +283,31 @@ function distTo(loops, x, y) {
 // edge of what's left, `step` apart, with points no more than 0.3 mm apart, each [x, y, depth below the top].
 // depthAt(x, y) says how deep the tip may go there.
 function restLoops(left, step, depthAt) {
+  // Area by area (nearest next), each area's rings from its edge in: each ring a band beside the last one cut
+  const areas = C.regions(left);
   const out = [];
-  let halved = false;
-  for (let off = 0.02; ; off += step) {
-    let rings = C.cleanLoops(C.offset(left, -off), 1e-4);
-    // Past the last ring the middle can be nearly a whole step away, and the ridge there twice as tall as between
-    // two rings: a ring half a step in (once) keeps it within half a step
-    if (!rings.length && !halved && off > 0.02) { halved = true; off -= step / 2; rings = C.cleanLoops(C.offset(left, -off), 1e-4); }
-    if (!rings.length) break;
-    for (const l of rings) {
-      const pts = [];
-      for (let i = 0; i < l.length; i++) {
-        const [ax, ay] = l[i], [bx, by] = l[(i + 1) % l.length], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.3));
-        for (let j = 0; j < n; j++) { const x = ax + ((bx - ax) * j) / n, y = ay + ((by - ay) * j) / n; pts.push([x, y, depthAt(x, y)]); }
+  let at = null;
+  while (areas.length) {
+    let bi = 0;
+    if (at) { let bd = Infinity; areas.forEach((r, i) => { for (const [x, y] of r[0]) { const dd = Math.hypot(x - at[0], y - at[1]); if (dd < bd) { bd = dd; bi = i; } } }); }
+    const region = areas.splice(bi, 1)[0];
+    let halved = false;
+    for (let off = 0.02; ; off += step) {
+      let rings = C.cleanLoops(C.offset(region, -off), 1e-4);
+      // Past the last ring the middle can be nearly a whole step away, and the ridge there twice as tall as
+      // between two rings: a ring half a step in (once) keeps it within half a step
+      if (!rings.length && !halved && off > 0.02) { halved = true; off -= step / 2; rings = C.cleanLoops(C.offset(region, -off), 1e-4); }
+      if (!rings.length) break;
+      for (const l of rings) {
+        const pts = [];
+        for (let i = 0; i < l.length; i++) {
+          const [ax, ay] = l[i], [bx, by] = l[(i + 1) % l.length], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.3));
+          for (let q = 0; q < n; q++) { const x = ax + ((bx - ax) * q) / n, y = ay + ((by - ay) * q) / n; pts.push([x, y, depthAt(x, y)]); }
+        }
+        if (pts.length > 2) { out.push(pts); at = pts[0]; }
       }
-      if (pts.length > 2) out.push(pts);
+      if (off > 2000) break; // (a runaway guard only: a floor 4 m across)
     }
-    if (off > 50) break;
   }
   return out;
 }
@@ -342,8 +373,18 @@ function planSurface(a, tools, job, limits) {
 const PAD = 6; // mm: the lip when blank, before a wider one is weighed
 
 // How far past the plug's foot its board is cleared (the plug's plan's ring)
+const ringCache = new WeakMap();
 function footprintLip(a, tools, job, limits) {
-  try { return planInlay(a, tools, job, 'plug', limits).inlay.ring ?? PAD; } catch { return PAD; }
+  const key = JSON.stringify([{ ...job, inlayPart: null }, limits, tools.map((t) => [t.id, t.diameter, t.kind, t.fluteLength])]);
+  const c = ringCache.get(a) || new Map();
+  ringCache.set(a, c);
+  if (!c.has(key)) {
+    let ring = PAD;
+    try { ring = planInlay(a, tools, job, 'plug', limits).inlay.ring ?? PAD; } catch { /* PAD */ }
+    if (c.size > 8) c.clear();
+    c.set(key, ring);
+  }
+  return c.get(key);
 }
 
 // part: 'pocket' | 'plug' | 'surface'. a: analyze2d of the drawing as sized.
@@ -505,7 +546,8 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
     if (!all && C.area(left) / step > 60000) return null;
     const area = C.intersection(C.offset(left, step), flatRegion);
     // (0.05 mm clear of the wall: exactly tangent, a bit's runout would nick it)
-    const depthAt = part === 'pocket' ? () => d : (x, y) => Math.min(dm, vReach, g.db + Math.max(0, distTo(g.B, x, y) - 0.05) / k);
+    const bOut = part === 'pocket' ? null : new Outline(g.B); // (bucketed: every ring point asks)
+    const depthAt = part === 'pocket' ? () => d : (x, y) => Math.min(dm, vReach, g.db + Math.max(0, bOut.dist(x, y) - 0.05) / k);
     const out = [];
     const rest = restLoops(area, step, depthAt);
     if (rest.length) {
@@ -517,7 +559,7 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
     // and in a gap narrowing to a point (between a letter's strokes) the rings stop short of its tip. Along the
     // centre lines, each point as deep as the rings would be there.
     // (one pass at depth: it takes only the ridges the rings leave, in what they've cut)
-    const mids = centreLines(area, 1e6)
+    const mids = centreLines(C.offset(area, -0.01), 1e6)
       .map((p) => simplifyPath(p.map(([x, y]) => [x, y, depthAt(x, y)]), 0.01, k))
       .filter((p) => p.length > 1);
     if (mids.length) {
@@ -612,8 +654,10 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
         for (const [qx, qy, qz] of climbs) if (qz * k - r + 0.04 >= Math.hypot(qx - x, qy - y)) return false;
         return true;
       } : null;
-      const paths = centreLines(g.S, d * k, { keep })
-        .map((p) => simplifyPath(p.map(([x, y, r]) => [x, y, Math.min(d, Math.max(0, r - 0.01) / k)]), 0.01, k))
+      // (on S 0.01 mm in, with round joins: its inside corners become small arcs, so the lines reach in between
+      // two of them; the distance from there is 0.01 short, the margin the points between need)
+      const paths = centreLines(C.offset(g.S, -0.01), d * k, { keep })
+        .map((p) => simplifyPath(p.map(([x, y, r]) => [x, y, Math.min(d, Math.max(0, r) / k)]), 0.01, k))
         .filter((p) => p.length > 1 && maxOf([p], (q) => q[2]) > 0.05);
       if (paths.length) {
         const deepest = maxOf(paths, (q) => q[2]);
