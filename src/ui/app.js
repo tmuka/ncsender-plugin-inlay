@@ -590,7 +590,11 @@ export function mountApp(root, host, engine) {
   // The settings as a drawing, redrawn as they change (while typing, before the value is committed)
   const sectionK = (inlay) => S.plan?.inlay?.k ?? Math.tan(((inlay.angle || 60) * Math.PI) / 360);
   // (by width, the section shows the deepest the pocket goes)
-  const sectionOf = (inlay) => (byWidth(inlay) ? { ...inlay, depth: S.plan?.inlay?.byWidth ? S.plan.inlay.d : inlay.maxDepth > 0 ? inlay.maxDepth : inlay.depth } : inlay);
+  // (a blank lip: the plug's plan's, or 6 mm)
+  const sectionOf = (inlay) => {
+    const pad = padSet(inlay) ? +inlay.pad : S.plan?.inlay?.part === 'plug' ? S.plan.inlay.pad : 6;
+    return { ...inlay, pad, ...(byWidth(inlay) ? { depth: S.plan?.inlay?.byWidth ? S.plan.inlay.d : inlay.maxDepth > 0 ? inlay.maxDepth : inlay.depth } : {}) };
+  };
   const sectionCard = (inlay = S.job.inlay) => `<div class="ncc-card ncc-section-card"><div class="ncc-section${S.sectionBig ? ' ncc-section-big' : ''}" data-section title="Click to enlarge"><button type="button" class="ncc-zoom-open" data-act="section-big" aria-label="Enlarge the section drawing" title="See it over the whole window">\u2922</button><div data-section-svg>${renderSection(sectionOf(inlay), sectionK(inlay), L)}</div></div></div>`;
 
   // The Pocket | Plug switch (steps 2, 3 and 4 show one part at a time)
@@ -613,7 +617,7 @@ export function mountApp(root, host, engine) {
         ${byWidth(i) ? maxDepthField(i) : field('depth', 'Pocket depth', 'How deep the pocket goes. A V-bit this deep must be wide enough.')}
         ${field('gap', 'Glue gap', 'The plug sits this far above the pocket floor: room for glue, and it never bottoms out. The plug\u2019s V wall is the pocket depth less this.')}
         ${field('extra', 'Surface gap', 'The plug\u2019s backing stands this far above the pocket board, so glue doesn\u2019t bond them there. Surface it flush after gluing.')}
-        ${field('pad', 'Lip around the plug', 'The floor is cleared this far past the plug\u2019s foot (at least 3 mm, and wider than the cutter). Cut out, the plug is cut along its foot with no lip, so it mates into the pocket as it is; not cut out, the lip stays in the board for you to saw or flush-trim.')}
+        ${lipField(i)}
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Cut the plug out</div><div class="ncc-row-sub">${{ off: 'No: the lip stays in the board (saw or trim it yourself).', free: 'Along the plug\u2019s foot (the V-bit\u2019s path), so it mates into the pocket as cut.', tabs: 'Along the plug\u2019s foot, leaving 4 tabs to snap or saw.' }[i.cutout] || ''}</div></div>
           <div class="ncc-seg" role="group" aria-label="Cut the plug out">${[['off', 'No'], ['free', 'Cut out'], ['tabs', 'With tabs']].map(([v, l]) => `<button type="button" class="${i.cutout === v ? 'sel' : ''}" data-inlay-cutout="${v}">${l}</button>`).join('')}</div></div>
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">V-bit angle</div><div class="ncc-row-sub">${vbitNote()}</div></div>
@@ -649,6 +653,14 @@ export function mountApp(root, host, engine) {
   }
 
   const byWidth = (i) => i.depthBy !== 'fixed';
+  const padSet = (i) => i.pad != null && i.pad !== '' && Number.isFinite(+i.pad);
+  // The lip: blank for the plan's own (6 mm, or wider when a bigger end mill then clears around the plug faster)
+  function lipField(i) {
+    const p = S.plan?.inlay, auto = p?.part === 'plug' && p.padAuto ? p.pad : null;
+    const what = 'The floor is cleared this far past the plug\u2019s foot (at least 3 mm, and wider than the cutter). Cut out, the plug is cut along its foot with no lip, so it mates into the pocket as it is; not cut out, the lip stays in the board for you to saw or flush-trim.';
+    const sub = padSet(i) ? what : `${what} Blank: 6 mm, or wider when that lets a bigger end mill clear around the plug a fifth faster${auto != null ? ` (the plug: ${L(auto)})` : ''}.`;
+    return `<div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Lip around the plug</div><div class="ncc-row-sub">${sub}</div></div><input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="Lip around the plug (${S.units})" data-inlay="pad" data-blank-ok value="${padSet(i) ? fmt(+i.pad) : ''}" placeholder="${auto != null ? fmt(auto) : 'auto'}"></div>`;
+  }
   // A V-carve's max depth: blank for the plan's own (from the boards and the bit), shown as the placeholder
   function maxDepthField(i) {
     const p = S.plan?.inlay, auto = p?.dmax;
@@ -1316,7 +1328,7 @@ export function mountApp(root, host, engine) {
       rememberTab('count');
       return changed();
     }
-    if (t.dataset.inlay === 'maxDepth' && !t.value.trim()) { S.job.inlay.maxDepth = null; return changed(); } // blank: the plan's own
+    if ((t.dataset.inlay === 'maxDepth' || t.dataset.inlay === 'pad') && !t.value.trim()) { S.job.inlay[t.dataset.inlay] = null; return changed(); } // blank: the plan's own
     if (t.dataset.inlay) {
       const v = textToMm(t.value, imperial()), [k1, k2] = t.dataset.inlay.split('.');
       if (v != null && Number.isFinite(v) && v >= (k1 === 'gap' || k1 === 'extra' || k1 === 'pad' ? 0 : 0.01)) { if (k2) S.job.inlay[k1][k2] = v; else S.job.inlay[k1] = v; }

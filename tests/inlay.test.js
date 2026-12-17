@@ -14,7 +14,7 @@ const ring = () => analyse([circle('A', 30, 30, 20), circle('A', 30, 30, 7)]);
 const ell = () => analyse([lwpoly('A', [[0, 0], [40, 0], [40, 10], [10, 10], [10, 30], [0, 30]], true)]);
 // The tests' numbers are the planner's earlier defaults (glue gap 0.2, extra 1, 6 mm boards); the guide's
 // (0.5, 2.5, 19 and 15 mm) are the defaults now, checked in their own test below
-const OLD = { depthBy: 'fixed', gap: 0.2, extra: 1, pocket: { thickness: 6 }, plug: { thickness: 6 } };
+const OLD = { depthBy: 'fixed', pad: 6, gap: 0.2, extra: 1, pocket: { thickness: 6 }, plug: { thickness: 6 } };
 const jobOf = (a, inlay = {}) => ({ ...N.defaultJob(a, 6), inlay: { ...OLD, ...inlay, pocket: { ...OLD.pocket, ...inlay.pocket }, plug: { ...OLD.plug, ...inlay.plug } } });
 const parts = (a, job = jobOf(a)) => ({ pocket: N.planInlay(a, tools, job, 'pocket'), plug: N.planInlay(a, tools, job, 'plug') });
 
@@ -245,7 +245,7 @@ test('inlay: with the guide\'s defaults (glue gap 0.5, surface gap 2.5) the plan
   const a = ring(), job = { ...N.defaultJob(a, 6), inlay: {} };
   for (const part of ['pocket', 'plug']) {
     const p = N.planInlay(a, tools, job, part);
-    assert.deepEqual(p.warnings.filter((w) => w.kind !== 'lip'), [], part);
+    assert.deepEqual(p.warnings.filter((w) => !/^lip/.test(w.kind)), [], part);
   }
   const plug = N.planInlay(a, tools, job, 'plug');
   // By width (the default): the ring's band (13 mm) is wider than the V at the max, so the max: from the boards,
@@ -394,6 +394,15 @@ test('inlay: a wider lip is suggested when it lets a bigger end mill clear aroun
   // A picked clearing bit is the user's: no tip then
   const picked = N.planInlay(a, tools, { ...job(6), toolOverride: { clear: tools.find((t) => t.name === '1/8" Flat End Mill').id } }, 'plug');
   assert.ok(!picked.warnings.some((w) => w.kind === 'lip'));
+  // Blank (auto, the default): the plan takes the wider lip itself and says so; the pocket is as it was
+  const auto = N.planInlay(a, tools, job(null), 'plug');
+  assert.equal(auto.inlay.pad, 7);
+  assert.equal(auto.ops.find((o) => o.role === 'clear').tool.name, '1/4" Flat End Mill');
+  assert.ok(auto.warnings.some((w) => w.kind === 'lipauto' && /7 mm/.test(w.text)) && !auto.warnings.some((w) => w.kind === 'lip'));
+  assert.deepEqual(N.planInlay(a, tools, job(null), 'pocket').ops.map((o) => o.id), N.planInlay(a, tools, job(6), 'pocket').ops.map((o) => o.id));
+  // Where no wider lip pays (a small ring), blank is the 6 mm lip
+  const small = ring(), sp = N.planInlay(small, tools, { ...N.defaultJob(small, 6), inlay: {} }, 'plug');
+  assert.ok(!sp.warnings.some((w) => w.kind === 'lipauto') ? sp.inlay.pad === 6 : sp.inlay.pad > 6, `${sp.inlay.pad}`);
 });
 
 test('inlay: the plug\'s waste (the cleared floor and the cut-out) is cut with Fast settings and no finishing pass; the pocket is not', () => {

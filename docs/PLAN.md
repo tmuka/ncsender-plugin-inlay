@@ -129,6 +129,10 @@ files and do it the same way. (The same block would let ncCut2D reopen a drawing
   geometry (the wall's slope) of all three, and the plan warns if it cannot make the wall. "Choose it for me" undoes it.
 - Lasers and pins that the Tool Library carries as 'flat' tools are never picked as end mills.
 
+- **Lip around the plug: auto** (2026-12-16, `inlay.pad` blank, the default). The plug is planned at 6 mm; if the
+  wider-lip tip fires (a bigger end mill clears round the plug a fifth and 20 s faster, checked with toolpaths), it
+  is planned again at that width and says so (warning kind 'lipauto'). A typed lip is used as typed (the tip stays).
+
 ## Known limits (prototype)
 
 - **Narrow places: depth by width** (built 2026-12-16, `inlay.depthBy` 'width', the default; 'fixed' is the old way,

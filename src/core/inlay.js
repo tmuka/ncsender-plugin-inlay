@@ -27,7 +27,8 @@ export const INLAY_DEFAULTS = {
   maxDepth: null,  // mm: the deepest a V-carve goes ('width'); blank: from the boards (see depthPlan)
   gap: 0.5,        // mm: the glue gap: the plug's face sits this far above the pocket floor (0.02", as the Cutting It Close guide)
   extra: 2.5,      // mm: the surface gap: the plug's backing stands this far above the pocket board (0.1"), surfaced off after gluing
-  pad: 6,          // mm: the plug's cleared floor reaches this far past the plug: the lip of backing round it
+  pad: null,       // mm: the plug's cleared floor reaches this far past the plug: the lip of backing round it. Blank
+                   // (auto): PAD, or wider where that lets a bigger end mill clear round the plug faster (planInlay)
   cutout: 'off',   // the plug: 'off' (the lip stays in the board), 'free' (cut out along its foot) or 'tabs' (held by tabs)
   tabs: 4,         // tabs when cut out with tabs
   twoBits: 'auto', // a big end mill for the bulk, then the small one for what it leaves: 'auto' (with a tool changer), 'on', 'off'
@@ -310,10 +311,26 @@ function planSurface(a, tools, job, limits) {
   return { analysis: { top: H, size: [stock.width, stock.depth, H] }, stock, zero, ops, warnings, job: pJob, limits, inlay: { part: 'surface', k, d: dp.d, dmax: dp.dmax, byWidth: dp.width, db: g.db, dm: g.dm, vbit: null, shapes: g } };
 }
 
+const PAD = 6; // mm: the lip when blank, before a wider one is weighed
+
 // part: 'pocket' | 'plug' | 'surface'. a: analyze2d of the drawing as sized.
+// A blank lip (auto): the plug is planned at PAD, and if a wider lip lets a bigger end mill clear round it a fifth
+// faster (the tip planPart gives), planned again at that width. plan.inlay.pad: the lip used.
 export function planInlay(a, tools, job, part, limits = {}) {
   if (part === 'surface') return planSurface(a, tools, job, limits);
-  const inlay = inlayOf(job);
+  const asked = inlayOf(job).pad;
+  if (asked != null && asked !== '' && Number.isFinite(+asked)) return planPart(a, tools, job, part, limits, +asked, false);
+  const first = planPart(a, tools, job, part, limits, PAD, true);
+  const tip = part === 'plug' && first.warnings.find((w) => w.kind === 'lip');
+  if (!tip) return first;
+  const wide = planPart(a, tools, job, part, limits, tip.pad, true);
+  wide.warnings = wide.warnings.filter((w) => w.kind !== 'lip');
+  wide.warnings.push({ kind: 'lipauto', pad: tip.pad, text: `Lip ${len(tip.pad, job.units)} (auto): wide enough for the ${tip.tool} to clear around the plug, about ${tip.time} instead of ${tip.was}. The plug board must be that much bigger; type a lip to set your own.` });
+  return wide;
+}
+
+function planPart(a, tools, job, part, limits, pad, auto) {
+  const inlay = { ...inlayOf(job), pad };
   const mine = inlay[part];
   const material = materialKey(mine.material);
   const L = (v) => len(v, job.units);
@@ -564,7 +581,7 @@ export function planInlay(a, tools, job, part, limits = {}) {
       if (!(best.s < was * 0.8 && was - best.s >= 20)) best = null;
       else best.now = was;
     }
-    if (best) warnings.push({ kind: 'lip', pad: best.w, text: `A ${L(best.w)} lip lets the ${best.t.name} clear around the plug: about ${min(best.s)} instead of ${min(best.now)}.` });
+    if (best) warnings.push({ kind: 'lip', pad: best.w, tool: best.t.name, time: min(best.s), was: min(best.now), text: `A ${L(best.w)} lip lets the ${best.t.name} clear around the plug: about ${min(best.s)} instead of ${min(best.now)}.` });
   }
 
   for (const op of ops) {
@@ -575,6 +592,6 @@ export function planInlay(a, tools, job, part, limits = {}) {
   }
 
   const analysis = { top: T, size: [stock.width, stock.depth, T] };
-  return { analysis, stock, zero: zeroPoint(stock, pJob.zero), ops, warnings, job: pJob, limits, inlay: { part, k, d, dmax: dp.dmax, byWidth, db: g.db, dm, vbit: vbit?.id ?? null, shapes: g } };
+  return { analysis, stock, zero: zeroPoint(stock, pJob.zero), ops, warnings, job: pJob, limits, inlay: { part, k, d, dmax: dp.dmax, byWidth, pad, padAuto: auto, db: g.db, dm, vbit: vbit?.id ?? null, shapes: g } };
 }
 
