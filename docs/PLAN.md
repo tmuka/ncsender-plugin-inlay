@@ -213,6 +213,14 @@ files and do it the same way. (The same block would let ncCut2D reopen a drawing
 - **Waste is cut hard.** The plug's cleared floor and its cut-out are waste (the Surface program takes them off):
   Fast feeds and steps, no finishing pass. A tip offers a wider lip when that lets a bigger end mill clear around
   the plug at least 20 % and 20 s faster (times from the toolpaths), with a "Use it" button.
+- **Spindle power and Surface's bit** (2026-12-17). Feeds come from ncsender-feeds 0.3.0, which holds a pass to what
+  the spindle can turn (Operations, Spindle power, 2.2 kW unless changed; `limits.spindleKw`): the user's 2" T13 in
+  hardwood went from 12.7 mm passes to 1.63 mm. Surface then uses the fastest bit that fits, not the biggest:
+  every surfacing bit and end mill up to 12.8 mm gets a quick figure (passes x area / stepover / feed), the best
+  three are timed from their toolpaths, and the bigger is kept when within 5 % of the fastest. On TONY with the
+  user's tools the 2" stays fastest (31 s; the 1" Insert Face Mill 53 s): at the same RPM the power evens out the
+  surfacing bits' removal, and the wider stepover wins. A smaller bit wins when the big one is held back by
+  something else, e.g. a single-insert fly cutter's short flute with no power limit (the test).
 - **Two end mills** (2026-12-16, `twoBits`: auto / on / off). A big end mill takes the bulk and the one that would
   have cleared alone takes what it leaves (the `cleanup` op: the leftover grown by the small bit's width, inside the
   area), then the V-bit. Picked from a quick figure (volume over removal rate), confirmed with the toolpaths (the tool

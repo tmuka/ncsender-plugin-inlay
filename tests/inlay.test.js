@@ -279,6 +279,33 @@ test('Surface: a 2" surfacing bit in hardwood takes passes a 2.2 kW spindle can 
   assert.ok(fast.stepdown * fast.feed * 49.2125 * 80 / 60000 <= 770 + 1e-6, `${fast.stepdown} at ${fast.feed}`);
 });
 
+test('Surface: the fastest bit, not the biggest; the spindle\'s power can change which', () => {
+  // A 2" single-insert fly cutter (6 mm of cut) and a 1-1/4" 4-flute surfacing bit, 9 mm to take off in hardwood.
+  // Fly cutter: 18000 RPM x 1 x 0.2 = 3600 mm/min, two 6 mm passes (its flute). The 4-flute: 12000 x 4 x 0.2 =
+  // 9600 mm/min, one 11.1 mm pass. With no spindle power the 4-flute is faster, though smaller.
+  // At 2.2 kW: the fly cutter at 18000 has 2200 x 0.75 x 0.7 = 1155 W, 1155 x 60000 / (3600 x 49.2125 x 80) =
+  // 4.89 mm a pass (two); the 4-flute at 12000 has 770 W, 770 x 60000 / (9600 x 31.75 x 80) = 1.89 mm (five): the
+  // fly cutter is faster.
+  const lib = N.normalizeTools([
+    { id: 13, toolId: 13, name: '2" fly cutter', type: 'surfacing', diameter: 49.2125, metadata: { flutes: 1 }, dimensions: { flute_length: 6 } },
+    { id: 14, toolId: 14, name: '1-1/4" 4-flute', type: 'surfacing', diameter: 31.75, metadata: { flutes: 4 }, dimensions: { flute_length: 12.7 } },
+    ...LIBRARY.filter((t) => t.id === 1 || t.id === 7), // the 1/4" end mill and the V-bit
+  ]);
+  const a = ring(), job = { ...jobOf(a, { pad: 4, plug: { thickness: 10, material: 'hardwood' }, standing: 9 }), finish: 'balanced' };
+  const secs = (limits, id) => { const q = N.planInlay(a, lib, { ...job, toolOverride: { surface: id } }, 'surface', limits); N.toolpaths(q); return N.runTime(q, { maxRapid: 5000 }); };
+  for (const [limits, want] of [[{ maxFeed: 15000 }, 14], [{ maxFeed: 15000, spindleKw: 2.2 }, 13]]) {
+    const op = N.planInlay(a, lib, job, 'surface', limits).ops[0];
+    assert.equal(op.tool.id, want, JSON.stringify(limits));
+    const other = want === 13 ? 14 : 13;
+    assert.ok(secs(limits, want) < secs(limits, other) * 0.95, `${secs(limits, want)} vs ${secs(limits, other)}`);
+  }
+  const fly = N.planInlay(a, lib, { ...job, toolOverride: { surface: 13 } }, 'surface', { maxFeed: 15000, spindleKw: 2.2 }).ops[0].feeds;
+  assert.equal(fly.feed, 3600);
+  assert.ok(Math.abs(fly.stepdown - 4.890) < 0.001, `${fly.stepdown}`);
+  // A bit picked by hand is kept
+  assert.equal(N.planInlay(a, lib, { ...job, toolOverride: { surface: 13 } }, 'surface', { maxFeed: 15000 }).ops[0].tool.id, 13);
+});
+
 test('inlay: the third program surfaces the plugs flush with the pocket board, with Z zero on the board', () => {
   const a = ring(), job = jobOf(a, { pad: 4, plug: { thickness: 10 } });
   const p = N.planInlay(a, tools, job, 'surface');

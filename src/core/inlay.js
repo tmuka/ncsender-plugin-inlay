@@ -350,11 +350,26 @@ function planSurface(a, tools, job, limits) {
   else if (above < 0.05) warnings.push({ kind: 'empty', text: 'Nothing stands above the pocket board: there is nothing to surface.' });
   else {
     const maxD = material === 'aluminum' ? 8 : 12.8;
-    // The biggest bit that fits the area and reaches a pass: it faces a flat, so size is speed. A surfacing bit is
-    // made for it (any size); an end mill up to maxD.
+    // The fastest bit that fits the area and reaches a pass. A surfacing bit is made for it (any size); an end mill
+    // up to maxD. Size alone isn't speed: the spindle's power can hold a wide bit to thin passes, where a narrower
+    // one goes deeper. Quick figures (passes x area / stepover / feed) for each, the toolpaths timed for the best
+    // three, the fastest used. Within 5 % of the fastest the bigger is kept (fewer laps, fewer seams).
     const flats = tools.filter((t) => (t.kind === 'surfacing' || (isEndMill(t) && t.diameter <= maxD)) && fluteOk(t, Math.min(above, 6)) && C.offset(region, -t.diameter / 2).length)
       .sort((x, y) => y.diameter - x.diameter);
-    const tool = flats[0];
+    let tool = flats[0];
+    if (flats.length > 1 && !job.toolOverride?.surface) {
+      const area = C.area(region);
+      const quick = flats.map((t) => {
+        const f = feeds(t, material, finish, limits);
+        return { t, s: f.feed > 0 ? (Math.ceil(above / f.stepdown - 1e-6) * area) / f.stepover / f.feed : Infinity };
+      }).sort((x, y) => x.s - y.s);
+      const timed = quick.slice(0, 3).map(({ t }) => {
+        const op = { id: 'surface', kind: 'pocket', enabled: true, noWalls: true, tool: t, zTop: H, zBottom: Tp, region, feeds: feeds(t, material, finish, limits) };
+        return { t, s: runTime(toolpaths({ stock, analysis: { top: H, size: [stock.width, stock.depth, H] }, ops: [op], job: pJob, limits }), { maxRapid: limits.maxRapid || 5000 }) };
+      });
+      const best = Math.min(...timed.map((x) => x.s));
+      tool = timed.filter((x) => x.s <= best * 1.05 + 1e-6).reduce((b, x) => (x.t.diameter > b.t.diameter ? x : b)).t;
+    }
     if (!tool) warnings.push({ kind: 'notool', text: 'No end mill in your Tool Library fits the area to surface.' });
     // (its walls are all in the backing that goes: no finishing pass round them)
     else ops.push({ id: `surface@${Tp}`, role: 'surface', kind: 'pocket', label: 'Surface the top', tool, zTop: H, zBottom: Tp, region, noWalls: true, detail: `${L(above)} off${measured ? ' (as measured)' : ''}, flush with the board` });
