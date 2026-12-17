@@ -580,7 +580,7 @@ export function mountApp(root, host, engine) {
   // Which V-bit the plan uses: the nearest to the angle asked among those in the Tool Library that reach the depth.
   // A steeper bit (30 degrees) keeps thin strokes, which a wide one cannot cut at depth.
   const vbitNote = () => {
-    const op = S.plan?.ops?.find((o) => o.kind === 'inlayv');
+    const op = S.plan?.ops?.find((o) => o.role === 'vbit');
     if (!op) return 'The nearest in your Tool Library that reaches the depth. Both parts use the same bit.';
     const asked = S.job.inlay.angle;
     if (S.job.toolOverride?.vbit != null) return `Using ${esc(op.tool.name)} (${Math.round(op.tool.angle)}\u00b0), picked in Operations for the pocket, the plug and the surface.`;
@@ -589,7 +589,9 @@ export function mountApp(root, host, engine) {
 
   // The settings as a drawing, redrawn as they change (while typing, before the value is committed)
   const sectionK = (inlay) => S.plan?.inlay?.k ?? Math.tan(((inlay.angle || 60) * Math.PI) / 360);
-  const sectionCard = (inlay = S.job.inlay) => `<div class="ncc-card ncc-section-card"><div class="ncc-section${S.sectionBig ? ' ncc-section-big' : ''}" data-section title="Click to enlarge"><button type="button" class="ncc-zoom-open" data-act="section-big" aria-label="Enlarge the section drawing" title="See it over the whole window">\u2922</button><div data-section-svg>${renderSection(inlay, sectionK(inlay), L)}</div></div></div>`;
+  // (by width, the section shows the deepest the pocket goes)
+  const sectionOf = (inlay) => (byWidth(inlay) ? { ...inlay, depth: S.plan?.inlay?.byWidth ? S.plan.inlay.d : inlay.maxDepth > 0 ? inlay.maxDepth : inlay.depth } : inlay);
+  const sectionCard = (inlay = S.job.inlay) => `<div class="ncc-card ncc-section-card"><div class="ncc-section${S.sectionBig ? ' ncc-section-big' : ''}" data-section title="Click to enlarge"><button type="button" class="ncc-zoom-open" data-act="section-big" aria-label="Enlarge the section drawing" title="See it over the whole window">\u2922</button><div data-section-svg>${renderSection(sectionOf(inlay), sectionK(inlay), L)}</div></div></div>`;
 
   // The Pocket | Plug switch (steps 2, 3 and 4 show one part at a time)
   const partSwitch = () => `<div class="ncc-seg" role="group" aria-label="Part">${Object.entries(PARTS).map(([k, v]) => `<button type="button" class="${S.job.inlayPart === k ? 'sel' : ''}" data-part="${k}">${v}</button>`).join('')}</div>`;
@@ -606,7 +608,9 @@ export function mountApp(root, host, engine) {
     const mats = (part) => `<select class="ncc-select" data-inlay-mat="${part}" aria-label="Wood for the ${part}">${Object.entries(N.MATERIALS).map(([k, m]) => `<option value="${k}" ${i[part].material === k ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>`;
     return `<div class="ncc-card">
         <div class="ncc-label">Inlay</div>
-        ${field('depth', 'Pocket depth', 'How deep the pocket goes. A V-bit this deep must be wide enough.')}
+        <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Depth</div><div class="ncc-row-sub">${byWidth(i) ? 'By width: a V-carve. Each place as deep as its width lets the V-bit go, narrow strokes along their centre lines, so none is left out and thin drawings carve fast. Wide areas stop at the max and get a flat floor.' : 'Fixed: one depth everywhere, the floor cleared flat. Shapes narrower than the V at that depth are left out.'}</div></div>
+          <div class="ncc-seg" role="group" aria-label="Depth">${[['width', 'By width'], ['fixed', 'Fixed']].map(([v, l]) => `<button type="button" class="${(byWidth(i) ? 'width' : 'fixed') === v ? 'sel' : ''}" data-inlay-depthby="${v}">${l}</button>`).join('')}</div></div>
+        ${byWidth(i) ? maxDepthField(i) : field('depth', 'Pocket depth', 'How deep the pocket goes. A V-bit this deep must be wide enough.')}
         ${field('gap', 'Glue gap', 'The plug sits this far above the pocket floor: room for glue, and it never bottoms out. The plug\u2019s V wall is the pocket depth less this.')}
         ${field('extra', 'Surface gap', 'The plug\u2019s backing stands this far above the pocket board, so glue doesn\u2019t bond them there. Surface it flush after gluing.')}
         ${field('pad', 'Lip around the plug', 'The floor is cleared this far past the plug\u2019s foot (at least 3 mm, and wider than the cutter). Cut out, the plug is cut along its foot with no lip, so it mates into the pocket as it is; not cut out, the lip stays in the board for you to saw or flush-trim.')}
@@ -642,6 +646,15 @@ export function mountApp(root, host, engine) {
         ${unitless && pct === 100 && Math.max(raw.w, raw.h) < 50 ? `<div class="ncc-hint">${ICONS.info}<span>Only ${n(Math.max(raw.w, raw.h))} across and the file has no unit: it may be in inches. <button type="button" class="ncc-link" data-scale="inch">Make it inches (× 25.4)</button></span></div>` : ''}
         ${S.info?.notes ? `<div class="ncc-hint">${ICONS.info}<span>${esc(S.info.notes)}</span></div>` : ''}
       </div>`;
+  }
+
+  const byWidth = (i) => i.depthBy !== 'fixed';
+  // A V-carve's max depth: blank for the plan's own (from the boards and the bit), shown as the placeholder
+  function maxDepthField(i) {
+    const p = S.plan?.inlay, auto = p?.dmax;
+    const deepest = p && p.byWidth && p.d < p.dmax - 1e-6 ? ` This drawing needs only ${L(p.d)}: no place is wider.` : '';
+    const sub = i.maxDepth > 0 ? `The deepest a V-carve goes. Blank: from the boards and the V-bit.${deepest}` : `Blank: from the boards (a third of the pocket board, 3 mm of plug board kept behind the plug) and how far the V-bit reaches${auto ? `: ${L(auto)}` : ''}.${deepest}`;
+    return `<div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Max depth</div><div class="ncc-row-sub">${sub}</div></div><input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="Max depth (${S.units})" data-inlay="maxDepth" data-blank-ok value="${i.maxDepth > 0 ? fmt(i.maxDepth) : ''}" placeholder="${auto ? fmt(auto) : 'auto'}"></div>`;
   }
 
   // What the Two end mills switch does here
@@ -776,7 +789,7 @@ export function mountApp(root, host, engine) {
       const dim = S.focusOp && S.focusOp !== o.id;
       if (o.kind === 'chamfer') return o.show.map((v) => ({ loops: v.loops, z: v.z + 0.05, color: OP_COLORS.chamfer, opacity: dim ? 0.2 : 1, top: v.z }));
       const loops = o.region || o.loops || (o.lines || []).map((l) => l.pts) || [];
-      return { loops, z: o.kind === 'cutout' ? o.zTop + 0.05 : Math.max(o.zBottom, 0) + 0.05, color: OP_COLORS[o.kind], dashed: o.kind === 'cutout', opacity: dim ? 0.2 : 1, top: o.zTop };
+      return { loops, z: o.kind === 'cutout' ? o.zTop + 0.05 : Math.max(o.zBottom, 0) + 0.05, color: OP_COLORS[o.kind], dashed: o.kind === 'cutout', open: o.kind === 'inlaycentre', opacity: dim ? 0.2 : 1, top: o.zTop };
     });
     viewer.keepCamera = shownPart === S.part?.positions;
     viewer.showPart(S.part, overlays);
@@ -799,7 +812,7 @@ export function mountApp(root, host, engine) {
   }
 
   function toolChoices(o) {
-    const kinds = o.kind === 'drill' ? ['drill'] : o.kind === 'face' ? ['surfacing', 'flat'] : o.kind === 'finish3d' ? ['ball', 'flat'] : o.kind === 'chamfer' || o.kind === 'vcarve' || o.kind === 'inlayv' ? ['vbit', 'chamfer'] : o.kind === 'thread' ? ['threadmill'] : ['online', 'cutout', 'inside'].includes(o.kind) ? ['flat', 'pen', 'drag knife'] : ['flat'];
+    const kinds = o.kind === 'drill' ? ['drill'] : o.kind === 'face' ? ['surfacing', 'flat'] : o.kind === 'finish3d' ? ['ball', 'flat'] : o.kind === 'chamfer' || o.kind === 'vcarve' || o.role === 'vbit' ? ['vbit', 'chamfer'] : o.kind === 'thread' ? ['threadmill'] : ['online', 'cutout', 'inside'].includes(o.kind) ? ['flat', 'pen', 'drag knife'] : ['flat'];
     const list = S.tools.filter((t) => kinds.includes(t.kind) && !(t.kind === 'flat' && (t.diameter < 0.5 || /laser|pin\b/i.test(t.name))) && (o.angle == null || Math.abs(t.angle / 2 - o.angle) <= 1.5)).sort((a, b) => b.diameter - a.diameter);
     return list.some((t) => t.id === o.tool.id) ? list : [o.tool, ...list];
   }
@@ -1138,6 +1151,7 @@ export function mountApp(root, host, engine) {
     if (field === 'angle') return root.querySelector('[data-inlay-angle].sel') || root.querySelector('[data-inlay-angle]');
     if (field === 'cutout') return root.querySelector('[data-inlay-cutout].sel') || root.querySelector('[data-inlay-cutout]');
     if (field.endsWith('.thickness')) return root.querySelector(`input[data-inlay="${field}"]`);
+    if (field === 'depth' && byWidth(S.job.inlay)) return root.querySelector('input[data-inlay="maxDepth"]');
     return root.querySelector(`input[data-inlay="${field}"]`);
   };
   // A wider lip, as the plan suggests: a bigger end mill clears around the plug, faster
@@ -1196,6 +1210,7 @@ export function mountApp(root, host, engine) {
     if (d.part) return d.part === S.job.inlayPart ? undefined : setPart(d.part);
     if (d.inlayCutout) { S.job.inlay.cutout = d.inlayCutout; return changed(); }
     if (d.inlayTwobits) { S.job.inlay.twoBits = d.inlayTwobits; return changed(); }
+    if (d.inlayDepthby) { S.job.inlay.depthBy = d.inlayDepthby; return changed(); }
     if (d.inlayAngle) { S.job.inlay.angle = +d.inlayAngle; delete S.job.toolOverride.vbit; return changed(); } // a new angle asked for: the bit picked before no longer stands
     if (d.act === 'save-both') return saveBoth(t);
     if (d.act === 'vbit-auto') { delete S.job.toolOverride.vbit; return changed(); }
@@ -1280,7 +1295,7 @@ export function mountApp(root, host, engine) {
       const [k1, k2] = el.dataset.inlay.split('.');
       if (k2) draft[k1][k2] = v; else draft[k1] = v;
     });
-    (slot.querySelector('[data-section-svg]') || slot).innerHTML = renderSection(draft, sectionK(draft), L);
+    (slot.querySelector('[data-section-svg]') || slot).innerHTML = renderSection(sectionOf(draft), sectionK(draft), L);
   });
 
   root.addEventListener('change', (e) => {
@@ -1301,6 +1316,7 @@ export function mountApp(root, host, engine) {
       rememberTab('count');
       return changed();
     }
+    if (t.dataset.inlay === 'maxDepth' && !t.value.trim()) { S.job.inlay.maxDepth = null; return changed(); } // blank: the plan's own
     if (t.dataset.inlay) {
       const v = textToMm(t.value, imperial()), [k1, k2] = t.dataset.inlay.split('.');
       if (v != null && Number.isFinite(v) && v >= (k1 === 'gap' || k1 === 'extra' || k1 === 'pad' ? 0 : 0.01)) { if (k2) S.job.inlay[k1][k2] = v; else S.job.inlay[k1] = v; }

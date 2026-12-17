@@ -14,7 +14,7 @@ const ring = () => analyse([circle('A', 30, 30, 20), circle('A', 30, 30, 7)]);
 const ell = () => analyse([lwpoly('A', [[0, 0], [40, 0], [40, 10], [10, 10], [10, 30], [0, 30]], true)]);
 // The tests' numbers are the planner's earlier defaults (glue gap 0.2, extra 1, 6 mm boards); the guide's
 // (0.5, 2.5, 19 and 15 mm) are the defaults now, checked in their own test below
-const OLD = { gap: 0.2, extra: 1, pocket: { thickness: 6 }, plug: { thickness: 6 } };
+const OLD = { depthBy: 'fixed', gap: 0.2, extra: 1, pocket: { thickness: 6 }, plug: { thickness: 6 } };
 const jobOf = (a, inlay = {}) => ({ ...N.defaultJob(a, 6), inlay: { ...OLD, ...inlay, pocket: { ...OLD.pocket, ...inlay.pocket }, plug: { ...OLD.plug, ...inlay.plug } } });
 const parts = (a, job = jobOf(a)) => ({ pocket: N.planInlay(a, tools, job, 'pocket'), plug: N.planInlay(a, tools, job, 'plug') });
 
@@ -248,8 +248,12 @@ test('inlay: with the guide\'s defaults (glue gap 0.5, surface gap 2.5) the plan
     assert.deepEqual(p.warnings.filter((w) => w.kind !== 'lip'), [], part);
   }
   const plug = N.planInlay(a, tools, job, 'plug');
-  assert.ok(Math.abs(plug.ops[1].zBottom - (15 - 2.5)) < 1e-9, 'the V wall: pocket depth less the glue gap');
-  assert.ok(Math.abs(plug.ops[0].zBottom - (15 - 5)) < 1e-9, 'cleared to the wall plus the surface gap');
+  // By width (the default): the ring's band (13 mm) is wider than the V at the max, so the max: from the boards,
+  // a third of the 19 mm pocket board
+  const d = plug.inlay.d;
+  assert.ok(Math.abs(d - 19 / 3) < 1e-9, `depth ${d}`);
+  assert.ok(Math.abs(plug.ops[1].zBottom - (15 - (d - 0.5))) < 1e-9, 'the V wall: pocket depth less the glue gap');
+  assert.ok(Math.abs(plug.ops[0].zBottom - (15 - (d - 0.5 + 2.5))) < 1e-9, 'cleared to the wall plus the surface gap');
   const r = fit(a, 0.1, job);
   assert.ok(r.worst <= 0.15, `worst overlap ${r.worst.toFixed(3)} mm`);
   assert.ok(Math.abs(r.gap - 0.5) < 0.03, `glue gap ${r.gap}`);
@@ -465,4 +469,64 @@ test('inlay: square corners stay square: the V-bit climbs into each, the plug\'s
   assert.equal(r.over, 0);
   // A ring's facets are no corners
   assert.equal(parts(ring()).pocket.ops.find((o) => o.kind === 'inlayv').corners.length, 0);
+});
+
+// By width (a V-carve): a 2 mm stripe (narrower than the V at 3 mm deep) beside a 20 mm square
+const stripe = () => analyse([lwpoly('A', [[0, 0], [20, 0], [20, 20], [0, 20]], true), lwpoly('A', [[25, 0], [55, 0], [55, 2], [25, 2]], true)]);
+const wide = (a, inlay = {}) => jobOf(a, { depthBy: 'width', maxDepth: 3, ...inlay });
+
+test('inlay by width: a stripe too narrow for the depth is V-carved down its middle (1 mm half-width: 1/k deep) and kept, and the plug seats', () => {
+  const a = stripe();
+  // Fixed: the stripe is left out, with a warning
+  assert.ok(parts(a).pocket.warnings.some((w) => w.kind === 'thin'));
+  const job = wide(a), { pocket, plug } = parts(a, job);
+  assert.deepEqual([...pocket.warnings, ...plug.warnings].filter((w) => w.kind !== 'lip'), []);
+  const c = pocket.ops.find((o) => o.kind === 'inlaycentre');
+  assert.ok(c, 'a centre-line pass');
+  const k = pocket.inlay.k, T = 6;
+  // Down the stripe's middle (y = 1), 1/k deep, as long as the stripe less its ends' climbs
+  const mid = c.loops.flat().filter(([, y, z]) => Math.abs(y - 1) < 0.02 && Math.abs(T - z - (1 - 0.01) / k) < 0.02);
+  assert.ok(Math.min(...mid.map((q) => q[0])) < 27 && Math.max(...mid.map((q) => q[0])) > 53, JSON.stringify(mid));
+  // Up into the stripe's four corners, to the surface
+  for (const [cx, cy] of [[25, 0], [55, 0], [55, 2], [25, 2]]) assert.ok(c.loops.flat().some(([x, y, z]) => Math.hypot(x - cx, y - cy) < 0.15 && T - z < 0.15), `corner ${cx}, ${cy}`);
+  // The plug keeps the stripe: its foot covers it
+  assert.ok(N.clip.area(plug.inlay.shapes.B) > 400 + 60 - 10);
+  const r = fit(a, 0.05, job);
+  assert.ok(r.worst <= 0.15, `worst overlap ${r.worst.toFixed(3)} mm`);
+  assert.equal(r.over, 0);
+  // Without the centre lines the stripe's wood stands where the plug's ridge goes
+  const noCentre = (p) => ({ ...p, ops: p.ops.filter((o) => o.kind !== 'inlaycentre') });
+  const hm = N.simulate(N.toolpaths(noCentre(pocket)), 0.1).hm;
+  const i = Math.round((40 - hm.x0) / hm.cell), j = Math.round((1 - hm.y0) / hm.cell);
+  assert.ok(hm.top - hm.h[j * hm.nx + i] < 0.01, 'uncut without them');
+});
+
+test('inlay by width: all narrow, no end mill, no deeper than the widest place needs; the max comes from the boards, the bit and the setting', () => {
+  const a = analyse([lwpoly('A', [[0, 0], [40, 0], [40, 4], [0, 4]], true)]);
+  const p = N.planInlay(a, tools, wide(a, { maxDepth: 10 }), 'pocket');
+  assert.deepEqual(p.ops.map((o) => o.kind), ['inlaycentre']);
+  assert.ok(Math.abs(p.inlay.d - 2 / p.inlay.k) < 0.02, `deepest ${p.inlay.d}: the 4 mm strip's half-width / k`);
+  // Blank max: a third of the pocket board, the plug board keeping 3 mm behind its wall and surface gap
+  const j = (inlay) => N.depthPlan(N.inlayRegion(ring()), N.inlayOf({ inlay: { depthBy: 'width', ...inlay } }), tools);
+  assert.ok(Math.abs(j({}).dmax - 19 / 3) < 1e-9);
+  assert.ok(Math.abs(j({ plug: { thickness: 9 } }).dmax - (9 - 3 - 2.5 + 0.5)) < 1e-9);
+  assert.equal(j({ maxDepth: 2 }).dmax, 2);
+  // No deeper than the V-bit reaches (the 1/2" 60 degree: 6.35 / tan 30)
+  const reach = j({ maxDepth: 50, pocket: { thickness: 200 } });
+  assert.ok(reach.dmax < 12 && Math.abs(reach.dmax - Math.min(reach.tool.diameter / 2 / reach.k, reach.tool.fluteLength || Infinity)) < 1e-9, `${reach.dmax}`);
+});
+
+test('inlay by width: an outline (a 6 mm band) carves much faster than at a fixed depth, with no end mill', () => {
+  const a = analyse([lwpoly('A', [[0, 0], [80, 0], [80, 40], [0, 40]], true), lwpoly('A', [[6, 6], [74, 6], [74, 34], [6, 34]], true)]);
+  const secs = (job) => N.runTime(N.toolpaths(N.planInlay(a, tools, job, 'pocket')), { maxRapid: 5000 });
+  // (boards thick enough for it; the band's corners are wider than its sides, so they reach the 5 mm max)
+  const boards = { pocket: { thickness: 12 }, plug: { thickness: 12 } };
+  const wj = wide(a, { maxDepth: 5, ...boards });
+  const byWidth = N.planInlay(a, tools, wj, 'pocket');
+  assert.deepEqual(byWidth.warnings, []);
+  assert.ok(!byWidth.ops.some((o) => o.kind === 'pocket'), byWidth.ops.map((o) => o.kind).join());
+  const w = secs(wj), f = secs(jobOf(a, boards));
+  assert.ok(w < f / 3, `by width ${Math.round(w)} s, fixed ${Math.round(f)} s`);
+  const r = fit(a, 0.1, wj);
+  assert.ok(r.worst <= 0.15, `worst overlap ${r.worst.toFixed(3)} mm`);
 });

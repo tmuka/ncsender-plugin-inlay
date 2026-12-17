@@ -131,8 +131,19 @@ files and do it the same way. (The same block would let ncCut2D reopen a drawing
 
 ## Known limits (prototype)
 
-- **Narrow places.** A V-bit pocket d deep needs shapes wider than 2 d k (3.5 mm for 3 mm deep, 60 degrees): narrower
-  parts are dropped from both parts (warned). Real inlay software V-carves such strokes shallower; not built.
+- **Narrow places: depth by width** (built 2026-12-16, `inlay.depthBy` 'width', the default; 'fixed' is the old way,
+  which drops parts narrower than 2 d k, warned). A V-carve: the pocket is S inset by t k at each depth t, no deeper
+  than the max (`maxDepth`, blank: a third of the pocket board, the plug's wall + surface gap leaving 3 mm of plug
+  board, and the V-bit's reach). d is the deepest it really goes (less than the max when no place is that wide).
+  Wide areas get the floor and wall pass as before; narrow places get the V-bit down their centre lines
+  (`inlaycentre`, src/core/medial.js: Delaunay of points 0.15 mm apart on the outline, triangle circle centres,
+  lines kept where the two outline points are 20 degrees or more apart round the circle; depth from the true
+  distance, 0.01 mm short). A centre point is skipped only when one place the wall pass cuts holds its whole cone
+  (the floor within d k - r, or a corner climb point as much deeper as it is far). The plug's foot is S inset by
+  0.1 k, so a narrow stroke's ridge stops 0.1 mm short of the groove's bottom; the plug's background gets centre
+  lines too where its rest rings can't reach a gap's tip. The user's outlined TONY: pocket 648 s fixed 3 mm to 152 s
+  (6.3 mm max, one tool); Fusion's engrave of it is 30 s (one centre-line pass, no floor). Seats at a 0.07 mm grid.
+  The plug gets slower as the depth grows (its background is cleared deeper): 26 to 43 min, nearly all the 1/8".
 - **Where the end mill can't reach** (2026-12-16, the user's TONY plug: webs between letters held it up). The V-bit
   clears it (`inlayrest`): rings in from the edge of what the end mill left. Pocket: tip at depth d, rings at most
   1.8 g k apart, so the floor between them is below the plug's face. Plug: tip at db + (distance from the foot B -

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
-export const OP_COLORS = { face: '#93a2b4', pocket: '#1abc9c', hole: '#4ea1ff', drill: '#4ea1ff', step: '#2ecc71', corners: '#48d1b4', cutout: '#a78bfa', rough3d: '#f5a524', rest3d: '#e3c341', finish3d: '#ff7a59', chamfer: '#f472b6', thread: '#c084fc', inside: '#4ea1ff', online: '#f5a524', vcarve: '#e11d74', inlayv: '#e11d74' };
+export const OP_COLORS = { face: '#93a2b4', pocket: '#1abc9c', hole: '#4ea1ff', drill: '#4ea1ff', step: '#2ecc71', corners: '#48d1b4', cutout: '#a78bfa', rough3d: '#f5a524', rest3d: '#e3c341', finish3d: '#ff7a59', chamfer: '#f472b6', thread: '#c084fc', inside: '#4ea1ff', online: '#f5a524', vcarve: '#e11d74', inlayv: '#e11d74', inlayrest: '#e11d74', inlaycentre: '#f472b6' };
 
 export const STOCK_COLORS = {
   softwood: '#d8b38a', hardwood: '#9c6b45', mdf: '#b59672', hdpe: '#eceee8', acrylic: '#d9e2ea', polycarbonate: '#dce4e0', plastic: '#d9e2ea', aluminum: '#b9c1c9', foam: '#c7b8a5',
@@ -179,16 +179,16 @@ export class Viewer {
     this.pickMesh = m;
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: 0x2b3a4c, transparent: true, opacity: 0.55 }));
     this.content.add(edges);
-    for (const o of overlays) this.addLoops(o.loops, o.z, o.color, o.dashed, o.opacity);
+    for (const o of overlays) this.addLoops(o.loops, o.z, o.color, o.dashed, o.opacity, o.open);
     g.computeBoundingBox();
     const b = g.boundingBox;
     if (!this.keepCamera) this.frame(b.min.toArray(), b.max.toArray());
   }
 
-  addLoops(loops, z, color, dashed, opacity = 0.95) {
+  addLoops(loops, z, color, dashed, opacity = 0.95, open = false) {
     for (const loop of loops) {
       const pts = loop.map(([x, y]) => new THREE.Vector3(x, y, z));
-      const geo = new THREE.BufferGeometry().setFromPoints([...pts, pts[0]]);
+      const geo = new THREE.BufferGeometry().setFromPoints(open ? pts : [...pts, pts[0]]); // (open: a V-carve's centre lines)
       const mat = dashed
         ? new THREE.LineDashedMaterial({ color, dashSize: 2, gapSize: 1.5, transparent: true, opacity, depthTest: false })
         : new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthTest: false });

@@ -686,6 +686,17 @@ function vRest(path, loops, fd, zTop) {
 
 // corners: lines [x, y, z] from a corner of a loop out to the drawing's corner. On the last lap, at that corner the
 // tip climbs the line and comes back down (a V-carve's square corner), then goes on round.
+// Open paths, each point [x, y, z]: down at the first, through the rest, up (a V-carve's centre lines)
+function vOpen(path, loops, fd, zTop) {
+  for (const pts of nearestFirst(loops.map((l) => [l]), path.at).map((g) => g[0])) {
+    const [x0, y0, z0] = pts[0];
+    path.goTo(x0, y0, zTop);
+    path.feed(x0, y0, z0, fd.plunge);
+    for (const [x, y, z] of pts.slice(1)) path.feed(x, y, z, fd.feed);
+    path.retract();
+  }
+}
+
 function vContour(path, loops, fd, zTop, zBottom, corners = []) {
   for (const pts of nearestFirst(loops.map((l) => [l]), path.at).map((g) => g[0])) {
     const loop = new Loop(pts);
@@ -1155,6 +1166,7 @@ export function toolpaths(p) {
       case 'online': case 'vcarve': onLine(path, op.lines, fd, zTop, op.zBottom); break;
       case 'inlayv': vContour(path, op.loops, fd, zTop, op.zBottom, op.corners); break;
       case 'inlayrest': vRest(path, op.loops, fd, zTop); break;
+      case 'inlaycentre': vOpen(path, op.loops, fd, zTop); break;
       // Edges on the model's top stand on any stock left above it (no
       // facing): the same outline, higher (the cut-out and pockets went
       // through it), so the pass moves up with them

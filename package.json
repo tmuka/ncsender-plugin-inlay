@@ -12,6 +12,7 @@
   "license": "GPL-3.0",
   "devDependencies": {
     "clipper-lib": "^6.4.2",
+    "delaunator": "^5.1.0",
     "dxf-parser": "^1.1.2",
     "esbuild": "^0.28.2",
     "ncsender-feeds": "github:tmuka/ncsender-feeds#v0.2.0",
