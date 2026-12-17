@@ -436,3 +436,33 @@ test('inlay: two end mills: a big one for the bulk and the small one for what it
   const picked = N.planInlay(a, tools, { ...jobOf(a, { twoBits: 'on' }), toolOverride: { clear: t.id } }, 'pocket');
   assert.equal(picked.ops[0].tool.id, t.id);
 });
+
+test('inlay: square corners stay square: the V-bit climbs into each, the plug\'s corners match, it seats; curves get none', () => {
+  const a = analyse([lwpoly('A', [[0, 0], [40, 0], [40, 30], [0, 30]], true)]);
+  const job = jobOf(a);
+  const { pocket, plug } = parts(a, job);
+  const v = pocket.ops.find((o) => o.kind === 'inlayv');
+  assert.equal(v.corners.length, 4);
+  // Each climb ends on the drawing's corner, at the surface
+  const k = pocket.inlay.k, T = 6;
+  for (const w of v.corners) {
+    const [x, y, z] = w[w.length - 1];
+    assert.ok(Math.abs(z - T) < 1e-6 && [[0, 0], [40, 0], [40, 30], [0, 30]].some(([cx, cy]) => Math.hypot(x - cx, y - cy) < 0.01), `ends at ${x}, ${y}, ${z}`);
+  }
+  // The cut, simulated: 0.4 mm in from both edges of a corner the pocket is a V that deep (0.4 / k), not uncut;
+  // the plug (mirrored: its own stock, the corner at x = 40) is cut to its wall there, d - g less that
+  const depthAt = (plan, x, y) => {
+    const hm = N.simulate(N.toolpaths(plan), 0.05).hm;
+    const i = Math.round((x - hm.x0) / hm.cell), j = Math.round((y - hm.y0) / hm.cell);
+    return hm.top - hm.h[j * hm.nx + i];
+  };
+  const want = 0.4 / k;
+  const dp = depthAt(pocket, 0.4, 0.4), dl = depthAt(plug, 39.6, 0.4);
+  assert.ok(Math.abs(dp - want) < 0.12, `pocket ${dp.toFixed(3)} vs ${want.toFixed(3)}`);
+  assert.ok(Math.abs(dl - (plug.inlay.db - want)) < 0.12, `plug ${dl.toFixed(3)} vs ${(plug.inlay.db - want).toFixed(3)}`);
+  const r = fit(a, 0.1, job);
+  assert.ok(r.worst <= 0.15, `worst overlap ${r.worst.toFixed(3)} mm`);
+  assert.equal(r.over, 0);
+  // A ring's facets are no corners
+  assert.equal(parts(ring()).pocket.ops.find((o) => o.kind === 'inlayv').corners.length, 0);
+});

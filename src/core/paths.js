@@ -100,7 +100,7 @@ class Loop {
 
 // Walks a loop from distance s0 to s1. z(s) gives the depth; inside a tab
 // the tool stays at tab height.
-function walk(path, loop, s0, s1, z, f, tab) {
+function walk(path, loop, s0, s1, z, f, tab, onStop) {
   const stops = [...loop.breaks(s0, s1), s1];
   if (tab) for (const t of tab.edges(s0, s1)) stops.push(t);
   stops.sort((a, b) => a - b);
@@ -118,6 +118,7 @@ function walk(path, loop, s0, s1, z, f, tab) {
     if (a && (Math.abs(a.z - za) > 1e-6 || Math.abs(a.x - ax) > 1e-6 || Math.abs(a.y - ay) > 1e-6)) path.feed(ax, ay, za, f);
     const [x, y] = loop.at(s);
     path.feed(x, y, Math.max(z(s), lift), f);
+    if (onStop) onStop(s);
     prev = s;
   }
 }
@@ -161,7 +162,7 @@ function entrySlope(loop, fd) {
 // Down from zFrom to zTo along the loop, then one full lap at zTo.
 // Returns where on the loop the lap ended. Steeper than 45 degrees
 // (entrySlope) it goes straight down instead.
-function rampAndLap(path, loop, start, zFrom, zTo, fd, tab) {
+function rampAndLap(path, loop, start, zFrom, zTo, fd, tab, onStop) {
   const ramp = Math.tan((fd.rampAngle * Math.PI) / 180);
   const slope = loop.length < 1 ? ramp : entrySlope(loop, fd), narrow = slope > ramp * 1.001;
   const rampLen = Math.max(0, (zFrom - zTo) / slope);
@@ -172,7 +173,7 @@ function rampAndLap(path, loop, start, zFrom, zTo, fd, tab) {
     const zs = narrow ? depthLevels(zFrom, zTo, fd.stepdown) : [zTo];
     for (const z of zs) {
       path.feed(x, y, tab && tab.inside(start) ? Math.max(z, tab.top) : z, narrow ? Math.min(fd.plunge, fd.feed) : fd.plunge);
-      walk(path, loop, start, start + loop.length, () => z, fd.feed, tab);
+      walk(path, loop, start, start + loop.length, () => z, fd.feed, tab, z === zTo ? onStop : null);
     }
     return start;
   }
@@ -180,7 +181,7 @@ function rampAndLap(path, loop, start, zFrom, zTo, fd, tab) {
   const f = narrow ? Math.max(1, Math.min(fd.feed, Math.round((fd.plunge * Math.sqrt(1 + slope * slope)) / slope))) : Math.min(fd.feed, fd.plunge * 2);
   const end = start + rampLen;
   walk(path, loop, start, end, (s) => zFrom - ((s - start) / rampLen) * (zFrom - zTo), f, tab);
-  walk(path, loop, end, end + loop.length, () => zTo, fd.feed, tab);
+  walk(path, loop, end, end + loop.length, () => zTo, fd.feed, tab, onStop);
   return end;
 }
 
@@ -683,13 +684,32 @@ function vRest(path, loops, fd, zTop) {
   }
 }
 
-function vContour(path, loops, fd, zTop, zBottom) {
+// corners: lines [x, y, z] from a corner of a loop out to the drawing's corner. On the last lap, at that corner the
+// tip climbs the line and comes back down (a V-carve's square corner), then goes on round.
+function vContour(path, loops, fd, zTop, zBottom, corners = []) {
   for (const pts of nearestFirst(loops.map((l) => [l]), path.at).map((g) => g[0])) {
     const loop = new Loop(pts);
+    const mine = new Map();
+    for (const w of corners) {
+      const i = pts.findIndex(([x, y]) => Math.abs(x - w[0][0]) < 1e-6 && Math.abs(y - w[0][1]) < 1e-6);
+      if (i >= 0) mine.set(i, w);
+    }
+    const done = new Set();
+    const onStop = mine.size ? (s) => {
+      const L = loop.length, d = ((s % L) + L) % L;
+      const i = loop.s.findIndex((v) => Math.abs(v - d) < 1e-6) % pts.length;
+      const w = mine.get(i);
+      if (!w || done.has(i)) return;
+      done.add(i);
+      for (const [x, y, z] of w.slice(1)) path.feed(x, y, z, fd.feed);
+      for (const [x, y, z] of w.slice(0, -1).reverse()) path.feed(x, y, z, fd.feed);
+    } : null;
     const [x, y] = loop.at(0);
     path.goTo(x, y, zTop);
     path.feed(x, y, zTop, fd.plunge);
-    rampAndLap(path, loop, 0, zTop, zBottom, fd);
+    rampAndLap(path, loop, 0, zTop, zBottom, fd, null, onStop);
+    // (a corner at the lap's start: the lap ends there)
+    if (onStop) onStop(loop.length);
     path.retract();
   }
 }
@@ -1133,7 +1153,7 @@ export function toolpaths(p) {
       case 'cutout': cutout(path, op.region, r, fd, zTop, op.zBottom, op.tabs === false ? { ...p.job, tabs: { ...p.job.tabs, enabled: false } } : p.job, op.rough ? 0 : allowance); break;
       case 'inside': insideProfile(path, op.loops, r, fd, zTop, op.zBottom, p.job, allowance, op.tabs); break;
       case 'online': case 'vcarve': onLine(path, op.lines, fd, zTop, op.zBottom); break;
-      case 'inlayv': vContour(path, op.loops, fd, zTop, op.zBottom); break;
+      case 'inlayv': vContour(path, op.loops, fd, zTop, op.zBottom, op.corners); break;
       case 'inlayrest': vRest(path, op.loops, fd, zTop); break;
       // Edges on the model's top stand on any stock left above it (no
       // facing): the same outline, higher (the cut-out and pockets went

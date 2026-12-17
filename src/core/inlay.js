@@ -66,13 +66,87 @@ export function inlayRegion(a, mirror = false) {
 // plug's face), B (the plug's foot) and dm (the plug's height).
 export function inlayShapes(S, { depth: d, gap: g, extra: e }, k) {
   const F = C.cleanLoops(C.offset(S, -d * k), TINY);
-  const P = F.length ? C.cleanLoops(C.offset(F, g * k), TINY) : [];
   const db = d - g;      // the plug's sloped wall: as tall as the pocket's, less the gap
   const dm = db + e;     // the whole cut: the wall, then the vertical foot
-  // The V-bit's cone at the plug's face must be no wider than the face's own
-  // corners (db*k): a cone cut to dm would leave the counters' corners tight
-  const B = F.length ? C.cleanLoops(C.offset(F, d * k), TINY) : [];
-  return { S, F, P, B, db, dm };
+  // Square corners: the V-bit running round the floor at full depth leaves each outside corner rounded (its cone
+  // is d*k wide at the top), so at each one it climbs the corner's bisector to the tip at the surface, as V-carving
+  // does. The pocket's opening is then the floor grown by d*k plus those wedges: the plug's foot (B) is the same,
+  // so its corners come out as sharp and it still fits.
+  const corners = F.length ? cornerWalks(F, S, d, k) : [];
+  const B = F.length ? C.cleanLoops(C.union([...C.offset(F, d * k), ...corners.flatMap((w) => wedges(w, k))]), TINY) : [];
+  const P = B.length ? C.cleanLoops(C.offset(B, -db * k), TINY) : [];
+  return { S, F, P, B, db, dm, corners };
+}
+
+// Where the floor (F) has an outside corner the cone can't fill, the line the tip climbs to the drawing's corner:
+// points 0.2 mm apart along the bisector, each [x, y, depth], as deep as the cone may go there without cutting
+// past the drawing (its distance from S's edge / k, no deeper than d). Corners whose missed tip is under 0.03 mm
+// (a curve's facets) are left alone.
+const CORNER_MIN = 0.03;
+function cornerWalks(F, S, d, k) {
+  const inside = (x, y) => S.reduce((n, l) => n + (C.pointInLoop([x, y], l) ? 1 : 0), 0) % 2 === 1;
+  const out = [];
+  for (const l of F) {
+    const n = l.length;
+    // (the turn is measured to points 0.05 mm or more away: the offsets' rounding to the micrometre leaves zigzags
+    // between points a hair apart that would read as sharp corners)
+    const far = (i, dir) => {
+      for (let j = 1; j < n; j++) { const q = l[(i + dir * j + n * j) % n]; if (Math.hypot(q[0] - l[i][0], q[1] - l[i][1]) >= 0.05) return q; }
+      return l[(i + dir + n) % n];
+    };
+    let last = null;
+    for (let i = 0; i < n; i++) {
+      const [px, py] = far(i, -1), [cx, cy] = l[i], [nx, ny] = far(i, 1);
+      if (last && Math.hypot(cx - last[0], cy - last[1]) < 0.05) continue; // the same corner, a point over
+      let ax = cx - px, ay = cy - py, bx = nx - cx, by = ny - cy;
+      const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+      if (la < 1e-9 || lb < 1e-9) continue;
+      ax /= la; ay /= la; bx /= lb; by /= lb;
+      if (ax * by - ay * bx <= 1e-9) continue; // a left turn: the area is on the left, so an outside corner
+      const sinHalf = Math.sqrt(Math.max(0, (1 + (ax * bx + ay * by)) / 2)); // sin of half the inside angle
+      const r0 = Math.min(d * k, distTo(S, cx, cy));
+      if (sinHalf < 1e-6 || r0 / sinHalf - r0 < CORNER_MIN) continue;
+      let ux = ax - bx, uy = ay - by;
+      const lu = Math.hypot(ux, uy); ux /= lu; uy /= lu;
+      const reach = r0 / sinHalf, steps = Math.max(1, Math.ceil(reach / 0.2));
+      const pts = [[cx, cy, Math.min(d, r0 / k)]];
+      for (let j = 1; j <= steps; j++) {
+        const x = cx + (ux * reach * j) / steps, y = cy + (uy * reach * j) / steps;
+        if (!inside(x, y) && j < steps) break;
+        const z = j === steps ? 0 : Math.min(d, distTo(S, x, y) / k);
+        pts.push([x, y, z]);
+        if (z < 1e-3) break;
+      }
+      if (pts.length > 1) { out.push(pts); last = [cx, cy]; }
+    }
+  }
+  return out;
+}
+
+// What a cone cuts at the surface moving along a walk: the hull of each two neighbouring points' circles
+function wedges(walk, k) {
+  const circle = (x, y, r) => {
+    if (r < 1e-4) return [[x, y]];
+    const m = Math.max(12, Math.ceil(Math.PI / Math.acos(Math.max(-1, 1 - 0.003 / r))));
+    return Array.from({ length: m }, (_, i) => [x + r * Math.cos((2 * Math.PI * i) / m), y + r * Math.sin((2 * Math.PI * i) / m)]);
+  };
+  const out = [];
+  for (let i = 0; i + 1 < walk.length; i++) {
+    const [x0, y0, z0] = walk[i], [x1, y1, z1] = walk[i + 1];
+    const h = hull([...circle(x0, y0, z0 * k), ...circle(x1, y1, z1 * k)]);
+    if (h.length > 2) out.push(h);
+  }
+  return out;
+}
+
+// Convex hull, counter-clockwise (monotone chain)
+function hull(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], hi = [];
+  for (const q of p) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of p.reverse()) { while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop(); hi.push(q); }
+  return lo.slice(0, -1).concat(hi.slice(0, -1));
 }
 
 // The V-bit: one for both parts (they must cut the same angle). Nearest the
@@ -224,7 +298,7 @@ export function planInlay(a, tools, job, part, limits = {}) {
 
   const g = inlayShapes(S, inlay, k);
   const d = inlay.depth, dm = g.dm;
-  const dropped = C.area(S) - C.area(C.offset(g.F, d * k));
+  const dropped = C.area(S) - C.area(g.B);
   const droppedPct = (100 * dropped) / Math.max(C.area(S), TINY);
   if (S.length && vbit && !g.F.length) warnings.push({ kind: 'thin', text: `Every shape is narrower than ${L(2 * d * k)}: nothing is left at ${L(d)} deep with this bit. Use a shallower depth or a sharper bit.` });
   else if (droppedPct > 3) warnings.push({ kind: 'thin', text: `Parts of the drawing narrower than ${L(2 * d * k)} (${Math.round(droppedPct)} % of its area) are not cut: a V-bit ${L(d)} deep needs room. Use a shallower depth or a sharper bit to keep them.` });
@@ -320,7 +394,9 @@ export function planInlay(a, tools, job, part, limits = {}) {
     const vDepth = part === 'pocket' ? d : g.db;
     const loops = part === 'pocket' ? g.F : g.B.map((l) => l.slice().reverse());
     const width = 2 * vDepth * k;
-    ops.push({ id: `inlayv@${T - vDepth}`, role: 'vbit', kind: 'inlayv', label: part === 'pocket' ? 'V-bit the pocket walls' : 'V-bit the plug walls', tool: vbit, zTop: T, zBottom: T - vDepth, loops, width, detail: `${L(vDepth)} deep · ${L(width)} wide at the top · ${Math.round(vbit.angle)}° bit` });
+    // (the pocket's square corners: the tip climbs into each on its last lap; the plug's foot has them sharp already)
+    const corners = part === 'pocket' ? g.corners.map((w) => w.map(([x, y, z]) => [x, y, T - z])) : [];
+    ops.push({ id: `inlayv@${T - vDepth}`, role: 'vbit', kind: 'inlayv', label: part === 'pocket' ? 'V-bit the pocket walls' : 'V-bit the plug walls', tool: vbit, zTop: T, zBottom: T - vDepth, loops, corners, width, detail: `${L(vDepth)} deep · ${L(width)} wide at the top · ${Math.round(vbit.angle)}° bit${corners.length ? ` · up into ${corners.length} square corner${corners.length > 1 ? 's' : ''}` : ''}` });
 
     // 3. The V-bit clears where the end mill could not reach. Left there, wood between two letters (or in a
     // sharp corner) stands proud of where the other board's surface comes, and the plug won't sit flush.
