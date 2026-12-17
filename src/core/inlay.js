@@ -240,6 +240,8 @@ function flatWith(t, region) {
 }
 
 const bbox = (loops) => C.bounds(loops);
+// The largest of f over every point of some paths (a spread would overflow the stack on big ones)
+const maxOf = (paths, f) => { let m = -Infinity; for (const l of paths) for (const q of l) { const v = f(q); if (v > m) m = v; } return m; };
 
 // The distance from a point to the nearest edge of some loops
 function distTo(loops, x, y) {
@@ -443,10 +445,76 @@ function planPart(a, tools, job, part, limits, pad, auto) {
     const both = timeOf([opFor(best.big, region, depth, rough, 'a'), ...(best.region.length ? [opFor(small, best.region, depth, rough, 'b')] : [])]);
     return both < one * 0.8 && one - both >= 30 ? { big: best.big, region: best.region, saved: one - both } : null;
   }
+  // 3. The V-bit clears where the end mill could not reach (r: its radius; 0, none: all of the area). Left there,
+  // wood between two letters (or in a sharp corner) stands proud of where the other board's surface comes, and the
+  // plug won't sit flush. Pocket: the tip at the floor's depth inside the floor, rings close enough that between
+  // them the cut is still below the plug's face (the glue gap allows g·k either side). Plug: the tip goes as deep as
+  // it can without touching the plug's wall (db + its distance from the foot / k, no deeper than the cleared floor
+  // or the cone reaches), which takes everything outside the foot down to the pocket board's surface or lower.
+  // Returns the ops (with feeds, to be timed), or null when the rings would run over 60 m (not worth timing).
+  const vFeeds = (op) => { const f = feeds({ ...op.tool, diameter: Math.min(op.tool.diameter, op.width) }, material, finish, limits); return { ...f, rampAngle: Math.max(f.rampAngle || 0, 15) }; };
+  function restOps(r, all = false) {
+    if (!vbit || !flatRegion.length) return [];
+    const reached = r ? C.offset(C.offset(flatRegion, -r), r) : [];
+    // (slivers thinner than 0.06 mm are the offsets' rounding, not wood left)
+    const left = C.cleanLoops(C.difference(flatRegion, reached), 1e-3).filter((l) => C.offset([l], -0.03).length);
+    if (!left.length) return [];
+    const step = part === 'pocket' ? Math.max(0.1, Math.min(0.4, 1.8 * (d - g.db) * k)) : 0.25;
+    if (!all && C.area(left) / step > 60000) return null;
+    const area = C.intersection(C.offset(left, step), flatRegion);
+    // (0.05 mm clear of the wall: exactly tangent, a bit's runout would nick it)
+    const depthAt = part === 'pocket' ? () => d : (x, y) => Math.min(dm, vReach, g.db + Math.max(0, distTo(g.B, x, y) - 0.05) / k);
+    const out = [];
+    const rest = restLoops(area, step, depthAt);
+    if (rest.length) {
+      const deepest = maxOf(rest, (p) => p[2]);
+      out.push({ id: `inlayrest@${T - deepest}`, role: 'vbit', kind: 'inlayrest', enabled: true, label: part === 'pocket' ? 'V-bit the narrow places in the floor' : 'V-bit between the letters and in tight corners', tool: vbit, zTop: T, zBottom: T - deepest, loops: rest.map((l) => l.map(([x, y, z]) => [x, y, T - z])), width: Math.min(vbit.diameter, 2 * deepest * k), detail: `${r ? 'where the end mill can\u2019t reach' : 'in rings'} \u00b7 up to ${L(deepest)} deep` });
+    }
+    // A V-carve's plug: the rings start 0.02 mm in from each side, so a gap narrowing to a point (between a
+    // letter's strokes) keeps its tip; down the gaps' centre lines the tip goes into it, as deep as it may there
+    if (byWidth && part === 'plug') {
+      const where = new Outline(area);
+      const paths = centreLines(flatRegion, (dm - g.db) * k + 0.05, { keep: (x, y) => where.inside(x, y) })
+        .map((p) => simplifyPath(p.map(([x, y, rr]) => [x, y, Math.min(dm, vReach, g.db + Math.max(0, rr - 0.05) / k)]), 0.01, k))
+        .filter((p) => p.length > 1);
+      if (paths.length) {
+        const deepest = maxOf(paths, (q) => q[2]);
+        out.push({ id: `inlaycentre@${T - deepest}`, role: 'vbit', kind: 'inlaycentre', enabled: true, label: 'V-carve into the narrow gaps\u2019 tips', tool: vbit, zTop: T, zBottom: T - deepest, loops: paths.map((p) => p.map(([x, y, z]) => [x, y, T - z])), width: Math.min(vbit.diameter, 2 * deepest * k), detail: `down their centre lines \u00b7 up to ${L(deepest)} deep` });
+      }
+    }
+    for (const op of out) op.feeds = vFeeds(op);
+    return out;
+  }
+
   if (vbit && g.B.length) {
     // 1. the flat end mill clears the floor (pocket) or the background (plug). (A V-carve narrower everywhere than
     // the V at its max has no floor: the V-bit does it all.)
-    const flat = !flatRegion.length ? { tool: null, none: true } : pickedClear ? flatWith(pickedClear, flatRegion) : flatFor(tools, flatRegion, depth, material);
+    let flat = !flatRegion.length ? { tool: null, none: true } : pickedClear ? flatWith(pickedClear, flatRegion) : flatFor(tools, flatRegion, depth, material);
+    // The V-bit can clear in rings what an end mill would (each ring a band beside what's cut): where only a small
+    // end mill fits (a narrow floor), that can be faster than its many step-downs. The end mills that fit, and the
+    // V-bit alone, are timed with what each leaves to the V-bit, and the fastest is used.
+    // (The pocket only: there every edge of what's left is cut already, by the wall pass or the end mill, so each
+    // ring is a band. The plug's cleared ring has solid wood at its outer edge: a ring there would be a full V.)
+    let vOnly = false;
+    if (flatRegion.length && !pickedClear && part === 'pocket') {
+      const maxD = material === 'aluminum' ? 8 : 12.8;
+      const seen = new Set(), cands = [];
+      for (const t of tools.filter((x) => isEndMill(x) && x.diameter <= maxD && fluteOk(x, depth)).sort((x, y) => y.diameter - x.diameter)) {
+        if (seen.has(t.diameter) || !C.offset(flatRegion, -t.diameter / 2).length) continue;
+        seen.add(t.diameter); cands.push(t);
+      }
+      const rough = part === 'plug';
+      const timed = [...cands.slice(0, 3), ...(flat.tool && !cands.slice(0, 3).includes(flat.tool) ? [flat.tool] : []), null].map((t) => {
+        const rest = restOps(t ? t.diameter / 2 : 0);
+        if (rest === null) return null; // too much for the V-bit's rings
+        return { t, s: timeOf([...(t ? [opFor(t, flatRegion, depth, rough, 'c')] : []), ...rest]) };
+      }).filter(Boolean).sort((x, y) => x.s - y.s);
+      const best = timed[0], now = timed.find((x) => x.t === flat.tool);
+      // (a fifth faster and 30 s, or no end mill fits at all)
+      if (best && (!flat.tool || (best.t !== flat.tool && now && best.s < now.s * 0.8 && now.s - best.s >= 30))) {
+        if (best.t) flat = flatWith(best.t, flatRegion); else { flat = { tool: null, none: true }; vOnly = true; }
+      }
+    }
     flatTool = flat.tool;
     if (flat.tool) {
       if (!flat.clean) {
@@ -501,9 +569,9 @@ function planPart(a, tools, job, part, limits, pad, auto) {
       } : null;
       const paths = centreLines(g.S, d * k, { keep })
         .map((p) => simplifyPath(p.map(([x, y, r]) => [x, y, Math.min(d, Math.max(0, r - 0.01) / k)]), 0.01, k))
-        .filter((p) => p.length > 1 && Math.max(...p.map((q) => q[2])) > 0.05);
+        .filter((p) => p.length > 1 && maxOf([p], (q) => q[2]) > 0.05);
       if (paths.length) {
-        const deepest = Math.max(...paths.flat().map((q) => q[2]));
+        const deepest = maxOf(paths, (q) => q[2]);
         let run = 0;
         for (const p of paths) for (let q = 1; q < p.length; q++) run += Math.hypot(p[q][0] - p[q - 1][0], p[q][1] - p[q - 1][1]);
         ops.push({ id: `inlaycentre@${T - deepest}`, role: 'vbit', kind: 'inlaycentre', label: 'V-carve the narrow places along their centre lines', tool: vbit, zTop: T, zBottom: T - deepest, loops: paths.map((p) => p.map(([x, y, z]) => [x, y, T - z])), width: Math.min(vbit.diameter, 2 * deepest * k), detail: `as deep as each place’s width allows, up to ${L(deepest)} · ${Math.round(run)} mm of line` });
@@ -516,40 +584,13 @@ function planPart(a, tools, job, part, limits, pad, auto) {
     // still below the plug's face (the glue gap allows g·k either side). Plug: the tip goes as deep as it can
     // without touching the plug's wall (db + its distance from the foot / k, no deeper than the cleared floor),
     // which takes everything outside the foot down to the pocket board's surface or lower.
-    // (a V-carve's floor too small for any end mill: the V-bit takes it all)
-    const vOnly = !flatTool && byWidth && part === 'pocket' && flatRegion.length;
-    if (vOnly) for (let i = warnings.length - 1; i >= 0; i--) if (warnings[i].kind === 'notool' && /area to clear/.test(warnings[i].text)) warnings.splice(i, 1);
-    if (flatTool || vOnly) {
-      const r = flatTool ? flatTool.diameter / 2 : 0;
-      const reached = flatTool ? C.offset(C.offset(flatRegion, -r), r) : [];
-      // (slivers thinner than 0.06 mm are the offsets' rounding, not wood left)
-      const left = C.cleanLoops(C.difference(flatRegion, reached), 1e-3).filter((l) => C.offset([l], -0.03).length);
-      if (left.length) {
-        const step = part === 'pocket' ? Math.max(0.1, Math.min(0.4, 1.8 * (d - g.db) * k)) : 0.25;
-        const area = C.intersection(C.offset(left, step), flatRegion);
-        // (0.05 mm clear of the wall: exactly tangent, a bit's runout would nick it)
-        // (the plug's: no deeper than the cone reaches, or the bit's body would rub; below the wall it's gap anyway)
-        const depthAt = part === 'pocket' ? () => d : (x, y) => Math.min(dm, vReach, g.db + Math.max(0, distTo(g.B, x, y) - 0.05) / k);
-        const rest = restLoops(area, step, depthAt);
-        if (rest.length) {
-          const deepest = Math.max(...rest.flat().map((p) => p[2]));
-          // The V-bit takes what the end mill left: the plug seats there after all
-          for (let i = warnings.length - 1; i >= 0; i--) if (warnings[i].kind === 'corners') warnings.splice(i, 1);
-          ops.push({ id: `inlayrest@${T - deepest}`, role: 'vbit', kind: 'inlayrest', label: part === 'pocket' ? 'V-bit the narrow places in the floor' : 'V-bit between the letters and in tight corners', tool: vbit, zTop: T, zBottom: T - deepest, loops: rest.map((l) => l.map(([x, y, z]) => [x, y, T - z])), width: Math.min(vbit.diameter, 2 * deepest * k), detail: `where the end mill can\u2019t reach \u00b7 up to ${L(deepest)} deep` });
-        }
-        // A V-carve's plug: the rings start 0.02 mm in from each side, so a gap narrowing to a point (between a
-        // letter's strokes) keeps its tip; down the gaps' centre lines the tip goes into it, as deep as it may there
-        if (byWidth && part === 'plug') {
-          const where = new Outline(area);
-          const paths = centreLines(flatRegion, (dm - g.db) * k + 0.05, { keep: (x, y) => where.inside(x, y) })
-            .map((p) => simplifyPath(p.map(([x, y, r]) => [x, y, Math.min(dm, vReach, g.db + Math.max(0, r - 0.05) / k)]), 0.01, k))
-            .filter((p) => p.length > 1);
-          if (paths.length) {
-            const deepest = Math.max(...paths.flat().map((q) => q[2]));
-            ops.push({ id: `inlaycentre@${T - deepest}`, role: 'vbit', kind: 'inlaycentre', label: 'V-carve into the narrow gaps\u2019 tips', tool: vbit, zTop: T, zBottom: T - deepest, loops: paths.map((p) => p.map(([x, y, z]) => [x, y, T - z])), width: Math.min(vbit.diameter, 2 * deepest * k), detail: `down their centre lines \u00b7 up to ${L(deepest)} deep` });
-          }
-        }
-      }
+    if (vOnly || (!flatTool && byWidth && part === 'pocket' && flatRegion.length)) for (let i = warnings.length - 1; i >= 0; i--) if (warnings[i].kind === 'notool' && /area to clear/.test(warnings[i].text)) warnings.splice(i, 1);
+    if (flatTool || vOnly || (byWidth && part === 'pocket' && flatRegion.length)) {
+      const rest = restOps(flatTool ? flatTool.diameter / 2 : 0, true) || [];
+      // The V-bit takes what the end mill left: the plug seats there after all
+      if (rest.length) for (let i = warnings.length - 1; i >= 0; i--) if (warnings[i].kind === 'corners') warnings.splice(i, 1);
+      if (vOnly && rest.length) rest[0].detail += ` \u00b7 all of the ${part === 'pocket' ? 'floor' : 'cleared area'}: faster than an end mill here`;
+      ops.push(...rest);
     }
   }
 

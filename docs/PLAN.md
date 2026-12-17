@@ -149,7 +149,11 @@ files and do it the same way. (The same block would let ncCut2D reopen a drawing
   - two end mills offered as a tip without a tool changer (saves 3 min or more; TONY plug 18 min).
   - off switches per part (two parts could share an op id); wording (plug board 3 mm behind, Finish card, cut-out
     No says to saw inside the cleared lip, an order of work).
-  - Not done: V-bit rings instead of the small end mill for narrow floors (TONY x2 pocket 2103 s to about 900 s).
+  - V-bit rings for narrow pocket floors (built after the review): the end mills that fit (3 biggest + the usual pick)
+    and the V-bit alone are each timed with what they leave to the V-bit's rings, the fastest used when a fifth and
+    30 s faster. Pocket only: there every edge of what's left is already cut (wall pass or end mill), so each ring
+    is a band step x depth; the plug's ring has solid wood at its outer edge. TONY x2 by width: 2103 s to 1028 s
+    (V-bit only); the spur pocket: 1/4" + V rest 242 s (1/8" alone 519, two end mills 276).
 
 ## Known limits (prototype)
 

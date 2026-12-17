@@ -437,19 +437,23 @@ test('inlay: the plug\'s waste (the cleared floor and the cut-out) is cut with F
 });
 
 test('inlay: two end mills: a big one for the bulk and the small one for what it leaves, on with a tool changer (auto), and the plug still seats', () => {
-  // A big pocket with a narrow spur only the 1/8" bit enters: alone it clears the whole floor slowly
-  const a = analyse([lwpoly('A', [[0, 0], [70, 0], [70, 50], [40, 50], [40, 90], [32, 90], [32, 50], [0, 50]], true)]);
-  const plan = (twoBits, limits = {}) => N.planInlay(a, tools, jobOf(a, { twoBits }), 'pocket', limits);
+  // A plug in a frame: its background is a big area with a 4 mm gap between two blocks only the 1/8" bit enters
+  const a = analyse([lwpoly('A', [[0, 0], [100, 0], [100, 60], [0, 60]], true), lwpoly('A', [[6, 6], [94, 6], [94, 54], [6, 54]], true),
+    lwpoly('A', [[20, 20], [45, 20], [45, 40], [20, 40]], true), lwpoly('A', [[49, 20], [74, 20], [74, 40], [49, 40]], true)]);
+  const plan = (twoBits, limits = {}) => N.planInlay(a, tools, jobOf(a, { twoBits }), 'plug', limits);
   const roles = (p) => p.ops.map((o) => `${o.role}:${o.tool.name}`);
-  // Auto: on only with a tool changer
-  assert.deepEqual(roles(plan('auto')).slice(0, 2), ['clear:1/8" Flat End Mill', 'vbit:60° V-bit']);
+  // Auto: on only with a tool changer; without one it's offered (it saves 3 min or more)
+  const one = plan('auto');
+  assert.deepEqual(roles(one).slice(0, 2), ['clear:1/8" Flat End Mill', 'vbit:60° V-bit']);
+  assert.ok(one.warnings.some((w) => w.kind === 'twobits'));
   const atc = plan('auto', { atc: true });
   assert.deepEqual(roles(atc).slice(0, 3), ['clear:1/4" Flat End Mill', 'cleanup:1/8" Flat End Mill', 'vbit:60° V-bit']);
   assert.deepEqual(roles(plan('on')), roles(atc), 'Yes: without a tool changer too');
   assert.equal(roles(plan('off', { atc: true }))[0], 'clear:1/8" Flat End Mill', 'No: one end mill even with one');
-  // The small bit clears only near what the big one leaves (the spur), and it is faster with the change
+  assert.ok(!plan('off').warnings.some((w) => w.kind === 'twobits'), 'No: not offered either');
+  // The small bit clears only near what the big one leaves (the gap), and it is faster with the change
   const cleanup = atc.ops.find((o) => o.role === 'cleanup');
-  assert.ok(N.clip.area(cleanup.region) < N.clip.area(atc.ops[0].region) * 0.3, 'the small bit works the spur, not the floor');
+  assert.ok(N.clip.area(cleanup.region) < N.clip.area(atc.ops[0].region) * 0.6, 'the small bit works the gap and the corners, not the background');
   const secs = (p) => N.runTime(N.toolpaths(p));
   assert.ok(secs(atc) < secs(plan('off')) * 0.8, `${secs(atc)} vs ${secs(plan('off'))}`);
   // Everything the single bit cleared is cleared: the plug seats
@@ -458,8 +462,31 @@ test('inlay: two end mills: a big one for the bulk and the small one for what it
   assert.equal(r.over, 0);
   // A picked tool for either step is used for that step in every program
   const t = tools.find((x) => x.name === '1/8" Flat End Mill');
-  const picked = N.planInlay(a, tools, { ...jobOf(a, { twoBits: 'on' }), toolOverride: { clear: t.id } }, 'pocket');
+  const picked = N.planInlay(a, tools, { ...jobOf(a, { twoBits: 'on' }), toolOverride: { clear: t.id } }, 'plug');
   assert.equal(picked.ops[0].tool.id, t.id);
+});
+
+test('inlay: the pocket floor: where only a small end mill fits, the V-bit\'s rings clear it if that is faster, and the plug seats', () => {
+  // A big floor with a narrow spur: the 1/4" takes the floor, the V-bit the spur (not the 1/8" everywhere)
+  const spur = analyse([lwpoly('A', [[0, 0], [70, 0], [70, 50], [40, 50], [40, 90], [32, 90], [32, 50], [0, 50]], true)]);
+  const p = N.planInlay(spur, tools, jobOf(spur), 'pocket');
+  assert.deepEqual(p.ops.map((o) => `${o.kind}:${o.tool.name}`), ['pocket:1/4" Flat End Mill', 'inlayv:60° V-bit', 'inlayrest:60° V-bit']);
+  const eighth = tools.find((t) => t.name === '1/8" Flat End Mill').id;
+  const secs = (job) => N.runTime(N.toolpaths(N.planInlay(spur, tools, job, 'pocket')));
+  assert.ok(secs(jobOf(spur)) < secs({ ...jobOf(spur), toolOverride: { clear: eighth } }) * 0.8);
+  const r = fit(spur, 0.1);
+  assert.ok(r.worst <= 0.2 && r.over === 0, `worst overlap ${r.worst.toFixed(3)} mm`);
+  // A frame 8 mm wide, 5 mm deep: its 2.2 mm floor takes no end mill but in the corners; the V-bit alone is faster
+  // than the 1/8" there and the V-bit after it
+  const frame = analyse([lwpoly('A', [[0, 0], [90, 0], [90, 50], [0, 50]], true), lwpoly('A', [[8, 8], [82, 8], [82, 42], [8, 42]], true)]);
+  const fj = jobOf(frame, { depth: 5, pocket: { thickness: 12 }, plug: { thickness: 12 } });
+  const f = N.planInlay(frame, tools, fj, 'pocket');
+  assert.deepEqual(f.ops.map((o) => o.kind), ['inlayv', 'inlayrest'], f.ops.map((o) => o.kind).join());
+  assert.ok(/all of the floor/.test(f.ops[1].detail));
+  assert.deepEqual(f.warnings.filter((w) => !/^lip/.test(w.kind)), []);
+  assert.ok(secs(fj) < secs({ ...fj, toolOverride: { clear: eighth } }));
+  const rf = fit(frame, 0.1, fj);
+  assert.ok(rf.worst <= 0.2 && rf.over === 0, `worst overlap ${rf.worst.toFixed(3)} mm`);
 });
 
 test('inlay: square corners stay square: the V-bit climbs into each, the plug\'s corners match, it seats; curves get none', () => {
