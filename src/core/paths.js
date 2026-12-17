@@ -263,7 +263,8 @@ function pocket(path, region, r, fd, zTop, zBottom, allowance, lift = null, entr
         if (!linkClear(from, next.at(s), allowed)) {
           // Something is in the way: lift and come down on the next loop
           [sx, sy] = next.at(s);
-          const up = path.travel ? Math.max(zFrom + 1, Math.min(lift ?? Infinity, path.travel({ x: from[0], y: from[1] }, { x: sx, y: sy }))) : lift ?? zFrom + 1;
+          // (in 2D what's in the way is an island of the part: it stands to the stock's top, not just above the last level)
+          const up = path.travel ? Math.max(zFrom + 1, Math.min(lift ?? Infinity, path.travel({ x: from[0], y: from[1] }, { x: sx, y: sy }))) : lift ?? zTop + 1;
           path.rapid(from[0], from[1], up);
           path.rapid(sx, sy, up);
           const safe = Math.max(zFrom, entry ? entry(sx, sy) : zFrom) + 1;
@@ -686,13 +687,20 @@ function vRest(path, loops, fd, zTop) {
 
 // corners: lines [x, y, z] from a corner of a loop out to the drawing's corner. On the last lap, at that corner the
 // tip climbs the line and comes back down (a V-carve's square corner), then goes on round.
-// Open paths, each point [x, y, z]: down at the first, through the rest, up (a V-carve's centre lines)
+// Open paths, each point [x, y, z]: down at the first, through the rest, up (a V-carve's centre lines). Deeper than
+// a step-down, in levels: each pass no lower than its level, back and forth so the tool stays down between them.
 function vOpen(path, loops, fd, zTop) {
-  for (const pts of nearestFirst(loops.map((l) => [l]), path.at).map((g) => g[0])) {
-    const [x0, y0, z0] = pts[0];
+  for (let pts of nearestFirst(loops.map((l) => [l]), path.at).map((g) => g[0])) {
+    const low = Math.min(...pts.map((q) => q[2]));
+    const levels = depthLevels(zTop, low, fd.stepdown);
+    const [x0, y0] = pts[0];
     path.goTo(x0, y0, zTop);
-    path.feed(x0, y0, z0, fd.plunge);
-    for (const [x, y, z] of pts.slice(1)) path.feed(x, y, z, fd.feed);
+    levels.forEach((lv, n) => {
+      const at = (q) => Math.max(q[2], lv);
+      path.feed(pts[0][0], pts[0][1], at(pts[0]), n ? fd.feed : fd.plunge);
+      for (const q of pts.slice(1)) path.feed(q[0], q[1], at(q), fd.feed);
+      pts = pts.slice().reverse();
+    });
     path.retract();
   }
 }
@@ -718,7 +726,12 @@ function vContour(path, loops, fd, zTop, zBottom, corners = []) {
     const [x, y] = loop.at(0);
     path.goTo(x, y, zTop);
     path.feed(x, y, zTop, fd.plunge);
-    rampAndLap(path, loop, 0, zTop, zBottom, fd, null, onStop);
+    // A lap a step-down at a time (a V-carve's wall in solid wood is deep), the corners on the last
+    let zFrom = zTop, at = 0;
+    for (const z of depthLevels(zTop, zBottom, fd.stepdown)) {
+      at = rampAndLap(path, loop, at, zFrom, z, fd, null, Math.abs(z - zBottom) < 1e-9 ? onStop : null);
+      zFrom = z;
+    }
     // (a corner at the lap's start: the lap ends there)
     if (onStop) onStop(loop.length);
     path.retract();
@@ -1108,7 +1121,7 @@ export function toolpaths(p) {
       case 'pocket': case 'step':
         // Each separate area (each hole) to full depth before the next
         for (const area of nearestFirst(C.regions(op.region), path.at)) {
-          const allow = op.rough ? 0 : allowance; // waste: no finishing pass
+          const allow = op.rough || op.noWalls ? 0 : allowance; // waste (or walls in waste): no finishing pass
           pocket(path, area, r, fd, zTop, op.zBottom, allow);
           if (allow > 0) finishWalls(path, area, r, fd, zTop, op.zBottom, maxFinish);
         }

@@ -34,6 +34,11 @@ export function gcode(p, opts = {}) {
     comment(`Stock ${num(s.width)} x ${num(s.depth)} x ${num(s.thickness)} mm, ${(MATERIALS[p.job.material] || {}).name || p.job.material}, ${(FINISHES[p.job.finish] || {}).name || p.job.finish}`),
     comment(`Zero: X Y at the ${ZERO_NAMES[p.job.zero.xy] || p.job.zero.xy}, Z on ${p.job.zero.z === 'bed' ? 'the bed' : p.job.zero.z === 'surface' ? "the pocket board's surface (not the top of the plugs)" : 'top of the stock'}`),
   ];
+  // An inlay's pocket and plug fit only when cut from the same settings: they're written in each program
+  if (p.inlay && p.job.inlay) {
+    const v = p.ops.find((o) => o.role === 'vbit')?.tool, i = p.job.inlay;
+    lines.push(comment(`Inlay: pocket ${num(p.inlay.d)} mm deep${p.inlay.byWidth ? ' at most (by width)' : ''}${v ? `, ${v.name} (${num(v.angle)} deg)` : ''}, glue gap ${num(i.gap)} mm, surface gap ${num(i.extra)} mm`));
+  }
   const ops = p.ops.filter((o) => o.enabled && o.moves && o.moves.length);
   for (const t of [...new Map(ops.map((o) => [o.tool.id, o.tool])).values()]) lines.push(comment(`T${toolNumber(t, numbering)}: ${t.name}, ${num(t.diameter)} mm`));
   lines.push('G21 G90 G94 G17');

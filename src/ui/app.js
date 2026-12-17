@@ -618,7 +618,7 @@ export function mountApp(root, host, engine) {
         ${field('gap', 'Glue gap', 'The plug sits this far above the pocket floor: room for glue, and it never bottoms out. The plug\u2019s V wall is the pocket depth less this.')}
         ${field('extra', 'Surface gap', 'The plug\u2019s backing stands this far above the pocket board, so glue doesn\u2019t bond them there. Surface it flush after gluing.')}
         ${lipField(i)}
-        <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Cut the plug out</div><div class="ncc-row-sub">${{ off: 'No: the lip stays in the board (saw or trim it yourself).', free: 'Along the plug\u2019s foot (the V-bit\u2019s path), so it mates into the pocket as cut.', tabs: 'Along the plug\u2019s foot, leaving 4 tabs to snap or saw.' }[i.cutout] || ''}</div></div>
+        <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Cut the plug out</div><div class="ncc-row-sub">${{ off: 'No: the lip stays in the board. Saw the plug free inside the cleared lip before gluing: the board beyond it stands as high as the plug\u2019s face and would hold it out of the pocket.', free: 'Along the plug\u2019s foot (the V-bit\u2019s path), so it mates into the pocket as cut.', tabs: 'Along the plug\u2019s foot, leaving 4 tabs to snap or saw.' }[i.cutout] || ''}</div></div>
           <div class="ncc-seg" role="group" aria-label="Cut the plug out">${[['off', 'No'], ['free', 'Cut out'], ['tabs', 'With tabs']].map(([v, l]) => `<button type="button" class="${i.cutout === v ? 'sel' : ''}" data-inlay-cutout="${v}">${l}</button>`).join('')}</div></div>
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">V-bit angle</div><div class="ncc-row-sub">${vbitNote()}</div></div>
           <div class="ncc-seg" role="group" aria-label="V-bit angle">${[30, 60, 90].map((v) => `<button type="button" class="${i.angle === v ? 'sel' : ''}" data-inlay-angle="${v}">${v}\u00b0</button>`).join('')}</div></div>
@@ -630,7 +630,9 @@ export function mountApp(root, host, engine) {
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Pocket</div></div>${mats('pocket')}</div>
         ${field('pocket.thickness', 'Thickness', 'Measure it: the pocket and the stock depend on it.')}
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Plug</div></div>${mats('plug')}</div>
-        ${field('plug.thickness', 'Thickness', 'At least the plug\u2019s height plus about 2 mm behind it.')}
+        ${field('plug.thickness', 'Thickness', 'At least the plug\u2019s height plus about 3 mm behind it.')}
+        ${standingField(i)}
+        <div class="ncc-row-sub" style="margin-top: 8px">Order of work: cut the pocket, then the plug (Z zero on top of each board). ${i.cutout === 'off' ? 'Saw the plug free inside its cleared lip. ' : ''}Glue it in face down. Once dry, run Surface with Z zero on the pocket board\u2019s surface.</div>
       </div>`;
   }
 
@@ -665,8 +667,14 @@ export function mountApp(root, host, engine) {
   function maxDepthField(i) {
     const p = S.plan?.inlay, auto = p?.dmax;
     const deepest = p && p.byWidth && p.d < p.dmax - 1e-6 ? ` This drawing needs only ${L(p.d)}: no place is wider.` : '';
-    const sub = i.maxDepth > 0 ? `The deepest a V-carve goes. Blank: from the boards and the V-bit.${deepest}` : `Blank: from the boards (a third of the pocket board, 3 mm of plug board kept behind the plug) and how far the V-bit reaches${auto ? `: ${L(auto)}` : ''}.${deepest}`;
+    const sub = i.maxDepth > 0 ? `The deepest a V-carve goes. Blank: a third of the pocket board, or as far as the V-bit reaches.${deepest}` : `Blank: a third of the pocket board, or as far as the V-bit reaches${auto ? `: ${L(auto)}` : ''}.${deepest}`;
     return `<div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Max depth</div><div class="ncc-row-sub">${sub}</div></div><input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="Max depth (${S.units})" data-inlay="maxDepth" data-blank-ok value="${i.maxDepth > 0 ? fmt(i.maxDepth) : ''}" placeholder="${auto ? fmt(auto) : 'auto'}"></div>`;
+  }
+
+  // For Surface: how high the plugs stand above the pocket board once glued (blank: from the plug board as typed)
+  function standingField(i) {
+    const p = S.plan?.inlay, auto = (i.extra ?? 2.5) + Math.max(0, (i.plug?.thickness ?? 0) - (p?.dm ?? 0));
+    return `<div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Plugs stand</div><div class="ncc-row-sub">For Surface: how high the glued plugs stand above the pocket board. Measure it: blank uses the plug board as typed${p ? ` (about ${L(auto)})` : ''}, and a board thicker than typed would meet the first pass in a fast move.</div></div><input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="Plugs stand (${S.units})" data-inlay="standing" data-blank-ok value="${i.standing > 0 ? fmt(i.standing) : ''}" placeholder="${p ? fmt(auto) : 'auto'}"></div>`;
   }
 
   // What the Two end mills switch does here
@@ -681,7 +689,7 @@ export function mountApp(root, host, engine) {
   function planHints() {
     const slow = S.slow ? `<div class="ncc-hint">${ICONS.info}<span>${esc(S.slow)}</span></div>` : '';
     if (!S.plan) return slow;
-    return slow + S.plan.warnings.map((x) => `<div class="ncc-hint ${x.kind === 'notool' ? 'bad' : ''}">${x.kind === 'notool' ? ICONS.warn : ICONS.info}<span>${esc(x.text)}${x.kind === 'lip' ? ` <button type="button" class="ncc-link" data-lip="${x.pad}">Use it</button>` : ''}</span></div>`).join('');
+    return slow + S.plan.warnings.map((x) => `<div class="ncc-hint ${x.kind === 'notool' ? 'bad' : ''}">${x.kind === 'notool' ? ICONS.warn : ICONS.info}<span>${esc(x.text)}${x.kind === 'lip' ? ` <button type="button" class="ncc-link" data-lip="${x.pad}">Use it</button>` : x.kind === 'twobits' ? ` <button type="button" class="ncc-link" data-inlay-twobits="on">Use it</button>` : ''}</span></div>`).join('');
   }
 
   let shownPart = null;
@@ -763,7 +771,7 @@ export function mountApp(root, host, engine) {
         <div class="ncc-op-icon" style="background: color-mix(in srgb, ${OP_COLORS[o.kind]} 16%, transparent); color: ${OP_COLORS[o.kind]}">${ICONS[o.kind] || ICONS.pocket}</div>
         <div class="ncc-op-text"><div class="ncc-op-title">${esc(o.label)}</div><div class="ncc-op-sub ncc-mono">${esc(o.detail)}</div></div>
         <select class="ncc-select" data-tool="${o.role || o.id}" aria-label="Tool for ${esc(o.label)}">${choices.map((t) => `<option value="${t.id}" ${t.id === o.tool.id ? 'selected' : ''}>T${N.toolNumber(t, S.numbering)} \u00b7 ${esc(t.name)}</option>`).join('')}</select>
-        <button class="ncc-toggle" type="button" role="switch" aria-checked="${o.enabled}" aria-label="${esc(o.label)}" data-op="${o.id}"></button>
+        <button class="ncc-toggle" type="button" role="switch" aria-checked="${o.enabled}" aria-label="${esc(o.label)}" data-op="${S.plan?.inlay?.part || S.job.inlayPart || 'pocket'}:${o.id}"></button>
       </div>`;
     }).join('');
     const used = N.toolsUsed(p);
@@ -776,7 +784,7 @@ export function mountApp(root, host, engine) {
     const pair = `<div class="ncc-pair">
           <div class="ncc-card"><div class="ncc-label">Finish</div>
             <div class="ncc-seg" role="group" aria-label="Finish">${Object.entries(N.FINISHES).map(([k, v]) => `<button type="button" class="${S.job.finish === k ? 'sel' : ''}" data-finish="${k}">${v.name}</button>`).join('')}</div>
-            <div class="ncc-row-sub">${{ fast: 'Bigger steps, no finishing pass.', balanced: `Leaves ${L(0.2, S.units === 'in' ? 3 : 1)} on the walls, then a clean finishing pass.`, smooth: 'Lighter steps and a finishing pass, for the best walls.' }[S.job.finish]}</div>
+            <div class="ncc-row-sub">${{ fast: 'Bigger steps, no finishing pass.', balanced: `Leaves ${L(0.2, S.units === 'in' ? 3 : 1)} on the walls, then a clean finishing pass.`, smooth: 'Lighter steps and a finishing pass, for the best walls.' }[S.job.finish]} The plug\u2019s clearing and cut-out are waste and always cut Fast.</div>
             ${f ? `<div class="ncc-mono ncc-row-sub" style="line-height: 1.6">${esc(mainOp.tool.name)}<br>${esc(N.MATERIALS[S.job.material].name)}${f.rpm > 0 ? ` \u00b7 ${f.rpm.toLocaleString()} RPM` : ' \u00b7 no spindle'}<br>${S.units === 'in' ? `${n(f.feed, 1)} in/min` : `${f.feed.toLocaleString()} mm/min`} \u00b7 ${L(f.stepdown, S.units === 'in' ? 3 : 2)} per pass</div>` : ''}
           </div>
           <div class="ncc-card"><div class="ncc-label">Tools for this job</div>
@@ -1328,7 +1336,7 @@ export function mountApp(root, host, engine) {
       rememberTab('count');
       return changed();
     }
-    if ((t.dataset.inlay === 'maxDepth' || t.dataset.inlay === 'pad') && !t.value.trim()) { S.job.inlay[t.dataset.inlay] = null; return changed(); } // blank: the plan's own
+    if ((t.dataset.inlay === 'maxDepth' || t.dataset.inlay === 'pad' || t.dataset.inlay === 'standing') && !t.value.trim()) { S.job.inlay[t.dataset.inlay] = null; return changed(); } // blank: the plan's own
     if (t.dataset.inlay) {
       const v = textToMm(t.value, imperial()), [k1, k2] = t.dataset.inlay.split('.');
       if (v != null && Number.isFinite(v) && v >= (k1 === 'gap' || k1 === 'extra' || k1 === 'pad' ? 0 : 0.01)) { if (k2) S.job.inlay[k1][k2] = v; else S.job.inlay[k1] = v; }
@@ -1458,6 +1466,8 @@ export function mountApp(root, host, engine) {
           gcodeOptions: { name: `${S.fileName} - ${part}`, numbering: S.numbering, safeZHeightMm: S.safeZ, safeZCommand: S.safeZCommand },
           timing: { maxRapid: S.maxRapid || 5000 },
         });
+        // (as Load: a program whose fast moves go into the material is not saved)
+        if (r.collisions?.length) throw new Error(`the ${part} program has ${r.collisions.length} fast move${r.collisions.length > 1 ? 's' : ''} into the material; nothing more was saved`);
         const path = await freePath(programName(part));
         const saved = await api.post('/api/gcode-files/file/save', { path, content: r.gcode });
         if (!saved.ok) throw new Error(`save failed (${saved.status})`);

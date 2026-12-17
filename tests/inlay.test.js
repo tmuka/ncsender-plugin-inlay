@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as N from '../src/core/index.js';
 import { dxf, line, circle, lwpoly } from './dxf.js';
 import { LIBRARY } from './helpers.js';
@@ -171,11 +172,11 @@ test('inlay: letters close together: the V-bit clears the gaps between them on t
   const plan = N.planInlay(a, tools, jobOf(a), 'plug');
   const rest = plan.ops.find((o) => o.kind === 'inlayrest');
   assert.ok(rest);
-  const without = fit(a, 0.1, { ...jobOf(a), disabled: { [rest.id]: true } });
+  const without = fit(a, 0.1, { ...jobOf(a), disabled: { [`plug:${rest.id}`]: true } });
   assert.ok(without.worst > 0.4, `without it: ${without.worst.toFixed(3)} mm`);
   // Inside the plug's foot, the plug is the same with the pass and without it
   const hmOf = (job) => N.simulate(N.toolpaths(N.planInlay(a, tools, job, 'plug')), 0.1).hm;
-  const h1 = hmOf(jobOf(a)), h0 = hmOf({ ...jobOf(a), disabled: { [rest.id]: true } });
+  const h1 = hmOf(jobOf(a)), h0 = hmOf({ ...jobOf(a), disabled: { [`plug:${rest.id}`]: true } });
   const inner = N.clip.offset(plan.inlay.shapes.B, -0.15);
   let worse = 0;
   for (let j = 0; j < h1.ny; j++) for (let i = 0; i < h1.nx; i++) {
@@ -262,8 +263,17 @@ test('inlay: with the guide\'s defaults (glue gap 0.5, surface gap 2.5) the plan
 test('inlay: the third program surfaces the plugs flush with the pocket board, with Z zero on the board', () => {
   const a = ring(), job = jobOf(a, { pad: 4, plug: { thickness: 10 } });
   const p = N.planInlay(a, tools, job, 'surface');
-  assert.deepEqual(p.warnings, []);
+  // Not measured: it says where it starts and asks for the plugs' height
+  assert.deepEqual(p.warnings.map((w) => w.kind), ['standing']);
   assert.equal(p.ops.length, 1);
+  // Its wood is the plug board's; a surfacing bit faces it, no finishing pass round the walls (they're in waste)
+  assert.equal(N.planInlay(a, tools, jobOf(a, { plug: { thickness: 10, material: 'softwood' } }), 'surface').job.material, 'softwood');
+  assert.equal(p.ops[0].tool.kind, 'surfacing');
+  assert.ok(p.ops[0].noWalls);
+  // Measured: from the board's surface up that much, no warning
+  const m = N.planInlay(a, tools, jobOf(a, { pad: 4, plug: { thickness: 10 }, standing: 9 }), 'surface');
+  assert.deepEqual(m.warnings, []);
+  assert.ok(Math.abs(m.ops[0].zTop - 15) < 1e-9, `${m.ops[0].zTop}`);
   const op = p.ops[0];
   // The plug stands the surface gap (1) and its backing (10 - (2.8 + 1) = 6.2) above the board (6): 13.2 in all
   assert.equal(op.label, 'Surface the top');
@@ -350,7 +360,9 @@ test('inlay: a laser module or a pin in the Tool Library is never picked as an e
   for (const part of ['pocket', 'plug', 'surface']) {
     const p = N.planInlay(a, lib, jobOf(a), part);
     const clear = p.ops.find((o) => o.kind === 'pocket');
-    assert.equal(clear.tool.id, 42, `${part}: ${clear.tool.name}`);
+    // (Surface takes the library's surfacing bit)
+    if (part === 'surface') assert.ok(clear.tool.kind === 'surfacing', `${part}: ${clear.tool.name}`);
+    else assert.equal(clear.tool.id, 42, `${part}: ${clear.tool.name}`);
   }
 });
 
@@ -515,10 +527,12 @@ test('inlay by width: all narrow, no end mill, no deeper than the widest place n
   const p = N.planInlay(a, tools, wide(a, { maxDepth: 10 }), 'pocket');
   assert.deepEqual(p.ops.map((o) => o.kind), ['inlaycentre']);
   assert.ok(Math.abs(p.inlay.d - 2 / p.inlay.k) < 0.02, `deepest ${p.inlay.d}: the 4 mm strip's half-width / k`);
-  // Blank max: a third of the pocket board, the plug board keeping 3 mm behind its wall and surface gap
+  // Blank max: a third of the pocket board; not the plug board's (typed between the two cuts, it would plan the plug
+  // for another pocket)
   const j = (inlay) => N.depthPlan(N.inlayRegion(ring()), N.inlayOf({ inlay: { depthBy: 'width', ...inlay } }), tools);
   assert.ok(Math.abs(j({}).dmax - 19 / 3) < 1e-9);
-  assert.ok(Math.abs(j({ plug: { thickness: 9 } }).dmax - (9 - 3 - 2.5 + 0.5)) < 1e-9);
+  assert.ok(Math.abs(j({ plug: { thickness: 9 } }).dmax - 19 / 3) < 1e-9);
+  assert.ok(Math.abs(j({ pocket: { thickness: 12 } }).dmax - 4) < 1e-9);
   assert.equal(j({ maxDepth: 2 }).dmax, 2);
   // No deeper than the V-bit reaches (the 1/2" 60 degree: 6.35 / tan 30)
   const reach = j({ maxDepth: 50, pocket: { thickness: 200 } });
@@ -538,4 +552,51 @@ test('inlay by width: an outline (a 6 mm band) carves much faster than at a fixe
   assert.ok(w < f / 3, `by width ${Math.round(w)} s, fixed ${Math.round(f)} s`);
   const r = fit(a, 0.1, wj);
   assert.ok(r.worst <= 0.15, `worst overlap ${r.worst.toFixed(3)} mm`);
+});
+
+
+// From the independent review (2026-12-16)
+test('review: no fast move goes into the plug when the clearing links between rings are blocked by letters', () => {
+  // The el fixture: the plug's background round it is cleared in several levels, and links between rings are
+  // blocked by the plug (lifting only 1 mm over the last level, 3 fast moves went into it)
+  const a = N.analyze2d(N.readDxf(readFileSync(new URL('./fixtures/el.dxf', import.meta.url), 'utf8')).shapes);
+  for (const inlay of [{}, { depthBy: 'fixed' }]) for (const part of ['pocket', 'plug']) {
+    const p = N.toolpaths(N.planInlay(a, tools, { ...N.defaultJob(a, 19), inlay }, part));
+    assert.equal(N.simulate(p, 0.25).collisions.length, 0, `${JSON.stringify(inlay)} ${part}`);
+  }
+});
+
+test('review: an end mill picked in Operations is planned with: the V-bit takes what it leaves, and the plug seats', () => {
+  const a = ell(), quarter = tools.find((t) => t.name === '1/4" Flat End Mill').id;
+  const job = { ...jobOf(a), toolOverride: { clear: quarter } };
+  for (const part of ['pocket', 'plug']) assert.equal(N.planInlay(a, tools, job, part).ops.find((o) => o.role === 'clear').tool.id, quarter);
+  // (a 0.05 mm grid: the steep walls' height is good to about a cell's run, 0.09 mm here)
+  const r = fit(a, 0.05, job);
+  assert.ok(r.worst <= 0.15, `worst overlap ${r.worst.toFixed(3)} mm`);
+  assert.equal(r.over, 0);
+});
+
+test('review: an operation switched off in one part stays on in the other, even with the same id', () => {
+  const a = ring(), job = jobOf(a, { pocket: { thickness: 6 }, plug: { thickness: 6 } });
+  const pocket = N.planInlay(a, tools, job, 'pocket'), id = pocket.ops[0].id;
+  const off = { ...job, disabled: { [`pocket:${id}`]: true } };
+  assert.equal(N.planInlay(a, tools, off, 'pocket').ops[0].enabled, false);
+  assert.ok(N.planInlay(a, tools, off, 'plug').ops.every((o) => o.enabled));
+});
+
+test('review: the plug\'s V-bit passes go no deeper than the bit\'s cone reaches', () => {
+  const lib = N.normalizeTools([...LIBRARY.filter((t) => t.type !== 'v-bit'), { id: 60, toolId: 60, name: '1/4" 60 V-bit', type: 'v-bit', diameter: 6.35, angle: 60, dimensions: { flute_length: 6 } }]);
+  const a = stripe(), p = N.planInlay(a, lib, { ...jobOf(a, { depthBy: 'width', pocket: { thickness: 19 }, plug: { thickness: 15 } }) }, 'plug');
+  const reach = Math.min(6.35 / 2 / Math.tan(Math.PI / 6), 6);
+  for (const o of p.ops.filter((x) => x.role === 'vbit')) assert.ok(15 - o.zBottom <= reach + 1e-6, `${o.kind} ${15 - o.zBottom} > ${reach}`);
+});
+
+test('review: deep V passes are cut in steps, and each program says the inlay\'s settings', () => {
+  const a = analyse([lwpoly('A', [[0, 0], [80, 0], [80, 40], [0, 40]], true), lwpoly('A', [[6, 6], [74, 6], [74, 34], [6, 34]], true)]);
+  const p = N.toolpaths(N.planInlay(a, tools, { ...N.defaultJob(a, 19), inlay: {} }, 'pocket'));
+  for (const o of p.ops.filter((x) => x.role === 'vbit')) {
+    const levels = new Set(o.moves.filter((m) => !m.rapid).map((m) => Math.round(m.z * 100) / 100));
+    if (o.zTop - o.zBottom > o.feeds.stepdown * 1.01) assert.ok(levels.size > 2, `${o.kind}: ${[...levels]}`);
+  }
+  assert.ok(/\(Inlay: pocket [\d.]+ mm deep at most \(by width\)|\(Inlay: pocket [\d.]+ mm deep at most \[by width\]/.test(N.gcode(p, { name: 'x' })));
 });

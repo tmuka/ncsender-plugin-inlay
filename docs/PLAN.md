@@ -133,6 +133,24 @@ files and do it the same way. (The same block would let ncCut2D reopen a drawing
   wider-lip tip fires (a bigger end mill clears round the plug a fifth and 20 s faster, checked with toolpaths), it
   is planned again at that width and says so (warning kind 'lipauto'). A typed lip is used as typed (the tip stays).
 
+- **Independent review, 2026-12-16** (a fresh agent, read-only; fixed in the commit after 34477c9):
+  - rapids through the plug: a blocked link between rings lifted 1 mm over the last level, under the letters
+    (el fixture: 3; TONY: 6). Now zTop + 1. "Save all three" refuses a program with collisions, as Load does.
+    ncCut2D's paths.js has the same line (not fixed there).
+  - an end mill picked in Operations was swapped in after the plan: the V-bit's rest and the plug's ring were sized
+    for the automatic bit (TONY with a 1/4": 677 mm2 of pocket floor uncut). Now planned with the picked bit.
+  - Surface: the plug board's wood (was the pocket's), a surfacing bit allowed (TONY 672 s to 44 s), no finishing
+    pass round its walls, the area is the plugs + the lip + 3 mm, and "Plugs stand" (measured) sets its top; blank,
+    it warns that it trusts the plug board's thickness as typed.
+  - auto max depth from the pocket board only (a plug board typed between the cuts re-planned the plug for another
+    pocket); the program header says the pocket depth, V-bit, glue and surface gaps.
+  - plug V-bit passes capped at the cone's reach; deep V passes (walls, centre lines) cut a step-down at a time;
+    V-bit ramps at 15 degrees.
+  - two end mills offered as a tip without a tool changer (saves 3 min or more; TONY plug 18 min).
+  - off switches per part (two parts could share an op id); wording (plug board 3 mm behind, Finish card, cut-out
+    No says to saw inside the cleared lip, an order of work).
+  - Not done: V-bit rings instead of the small end mill for narrow floors (TONY x2 pocket 2103 s to about 900 s).
+
 ## Known limits (prototype)
 
 - **Narrow places: depth by width** (built 2026-12-16, `inlay.depthBy` 'width', the default; 'fixed' is the old way,
