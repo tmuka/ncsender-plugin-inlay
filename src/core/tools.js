@@ -199,9 +199,17 @@ export function feeds(tool, material, finish, limits = {}) {
   // feed for a small bit it already turns at the spindle's max (a heavier
   // chip snaps it)
   const feed = Math.round(Math.min(s.maxFeedMm, Math.max(Math.min(150, s.feedMm), s.feedMm * f.feed)));
-  const stepdown = Math.max(0.05, s.stepMm * f.stepdown);
+  let stepdown = Math.max(0.05, s.stepMm * f.stepdown);
+  // The spindle's power (limits.spindleKw), as the library checks it for a full slot (a pocket's first ring, a
+  // cut-out): the finish's feed and depth go past what it checked, so the depth is held to it again here
+  const energy = FEED_MATERIALS[key]?.energy;
+  let powerLimited = s.powerLimited;
+  if (s.powerW > 0 && energy > 0 && feed > 0 && tool.diameter > 0) {
+    const most = Math.max(0.05, (s.powerW * 60000) / (feed * tool.diameter * energy));
+    if (stepdown > most) { stepdown = most; powerLimited = true; }
+  }
   return {
-    rpm: s.rpm, feed,
+    rpm: s.rpm, feed, powerLimited,
     // 30 % of the feed (at least 60, or half a slower feed), at most 30 %
     // of the starting feed as the library does, and within the Z max rate
     // ($112)

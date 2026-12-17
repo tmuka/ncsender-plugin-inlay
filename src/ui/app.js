@@ -66,6 +66,10 @@ export function mountApp(root, host, engine) {
   // false when ncSender didn't keep it
   // Remember a tab value typed or stepped, to start the next drawing with it
   const rememberTab = (key) => savePrefs({ tabs: { ...prefs.tabs, [key]: S.job.tabs[key] } });
+  // The spindle's rated power, kW (ncSender doesn't know it): the feeds keep each pass within it. Kept in the
+  // plugin's settings; 2.2, the common water-cooled spindle, until typed.
+  const SPINDLE_KW = 2.2;
+  const spindleKw = () => (prefs.spindleKw > 0 ? prefs.spindleKw : SPINDLE_KW);
   const savePrefs = async (patch) => {
     const next = { ...prefs, ...patch };
     try {
@@ -148,7 +152,7 @@ export function mountApp(root, host, engine) {
     const grblHal = !!fs['395'] || /grblhal/i.test(state?.greetingMessage || '');
     const idle = ms?.connected && ms?.status === 'Idle' && (!state?.senderStatus || state.senderStatus === 'idle');
     const spindles = grblHal && idle ? N.parseSpindles(await N.askSpindles({ base: host.base })) : [];
-    S.limits = { ...N.spindleRange(fs, spindles), maxFeed: Math.min(val('110') || Infinity, val('111') || Infinity, Infinity), maxPlunge: val('112') || undefined };
+    S.limits = { ...N.spindleRange(fs, spindles), maxFeed: Math.min(val('110') || Infinity, val('111') || Infinity, Infinity), maxPlunge: val('112') || undefined, spindleKw: spindleKw() };
     // A tool changer plugin keeps the tools (Settings > Tool Changer): tool changes are cheap, so two end mills pay
     S.limits.atc = !!String(settings?.tool?.source || '').trim();
     if (!Number.isFinite(S.limits.maxFeed)) delete S.limits.maxFeed;
@@ -791,6 +795,7 @@ export function mountApp(root, host, engine) {
           <div class="ncc-card"><div class="ncc-label">Finish</div>
             <div class="ncc-seg" role="group" aria-label="Finish">${Object.entries(N.FINISHES).map(([k, v]) => `<button type="button" class="${S.job.finish === k ? 'sel' : ''}" data-finish="${k}">${v.name}</button>`).join('')}</div>
             <div class="ncc-row-sub">${{ fast: 'Bigger steps, no finishing pass.', balanced: `Leaves ${L(0.2, S.units === 'in' ? 3 : 1)} on the walls, then a clean finishing pass.`, smooth: 'Lighter steps and a finishing pass, for the best walls.' }[S.job.finish]} The plug\u2019s clearing and cut-out are waste and always cut Fast.</div>
+            <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Spindle power</div><div class="ncc-row-sub">Its rated power. Each pass is kept to what the spindle has at its speed (less below its top speed), so a big bit cuts shallower.${f?.powerLimited ? ' This one is held back by it.' : ''}</div></div><span style="display: flex; align-items: center; gap: 6px"><input class="ncc-input ncc-mono ncc-depth" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Spindle power (kW)" data-spindle-kw value="${spindleKw()}"><span class="ncc-unit">kW</span></span></div>
             ${f ? `<div class="ncc-mono ncc-row-sub" style="line-height: 1.6">${esc(mainOp.tool.name)}<br>${esc(N.MATERIALS[S.job.material].name)}${f.rpm > 0 ? ` \u00b7 ${f.rpm.toLocaleString()} RPM` : ' \u00b7 no spindle'}<br>${S.units === 'in' ? `${n(f.feed, 1)} in/min` : `${f.feed.toLocaleString()} mm/min`} \u00b7 ${L(f.stepdown, S.units === 'in' ? 3 : 2)} per pass</div>` : ''}
           </div>
           <div class="ncc-card"><div class="ncc-label">Tools for this job</div>
@@ -1385,6 +1390,13 @@ export function mountApp(root, host, engine) {
       const v = textToMm(t.value, imperial()), [k1, k2] = t.dataset.inlay.split('.');
       if (v != null && Number.isFinite(v) && v >= (k1 === 'gap' || k1 === 'extra' || k1 === 'pad' ? 0 : 0.01)) { if (k2) S.job.inlay[k1][k2] = v; else S.job.inlay[k1] = v; }
       syncMaterial();
+      return changed();
+    }
+    if (t.dataset.spindleKw !== undefined) {
+      const v = parseFloat(t.value.replace(',', '.'));
+      if (!(v > 0 && v <= 50)) return render();
+      S.limits = { ...S.limits, spindleKw: v };
+      savePrefs({ spindleKw: v });
       return changed();
     }
     if (t.dataset.inlayMat) { S.job.inlay[t.dataset.inlayMat].material = t.value; syncMaterial(); return changed(); }

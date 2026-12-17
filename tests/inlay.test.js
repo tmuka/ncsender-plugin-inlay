@@ -261,6 +261,24 @@ test('inlay: with the guide\'s defaults (glue gap 0.5, surface gap 2.5) the plan
   assert.ok(Math.abs(r.gap - 0.5) < 0.03, `glue gap ${r.gap}`);
 });
 
+test('Surface: a 2" surfacing bit in hardwood takes passes a 2.2 kW spindle can turn, not its whole flute', () => {
+  // The Pi's T13: 49.2125 mm, 3 flutes, 12.7 mm flutes. 12000 RPM x 3 x 0.2 = 7200 mm/min. At 12000 a 2.2 kW
+  // spindle has 2200 x 0.5 x 0.7 = 770 W; a slot 49.2125 wide needs 7200 x 49.2125 x 80 / 60000 = 472.44 W per mm
+  // of depth: 1.63 mm a pass. Without the spindle's power the pass was the whole 12.7 mm flute.
+  const lib = N.normalizeTools([{ id: 13, toolId: 13, name: '2" Surfacing', type: 'surfacing', diameter: 49.2125, metadata: { flutes: 3 }, dimensions: { flute_length: 12.7 } }, ...LIBRARY.filter((t) => t.type !== 'surfacing')]);
+  const a = ring(), job = { ...jobOf(a, { pad: 4, plug: { thickness: 10, material: 'hardwood' }, standing: 9 }), finish: 'balanced' };
+  const at = (limits) => N.planInlay(a, lib, job, 'surface', limits).ops[0];
+  const without = at({ maxFeed: 15000 }), withKw = at({ maxFeed: 15000, spindleKw: 2.2 });
+  assert.equal(withKw.tool.id, 13);
+  assert.ok(Math.abs(without.feeds.stepdown - 12.7) < 1e-9, `${without.feeds.stepdown}`);
+  assert.ok(Math.abs(withKw.feeds.stepdown - 1.6298) < 0.001, `${withKw.feeds.stepdown}`);
+  assert.equal(withKw.feeds.feed, 7200);
+  assert.equal(withKw.feeds.powerLimited, true);
+  // Fast takes 1.2 x the depth and 1.15 x the feed in this plugin: held to the power again, at that feed
+  const fast = N.planInlay(a, lib, { ...job, finish: 'fast' }, 'surface', { maxFeed: 15000, spindleKw: 2.2 }).ops[0].feeds;
+  assert.ok(fast.stepdown * fast.feed * 49.2125 * 80 / 60000 <= 770 + 1e-6, `${fast.stepdown} at ${fast.feed}`);
+});
+
 test('inlay: the third program surfaces the plugs flush with the pocket board, with Z zero on the board', () => {
   const a = ring(), job = jobOf(a, { pad: 4, plug: { thickness: 10 } });
   const p = N.planInlay(a, tools, job, 'surface');
