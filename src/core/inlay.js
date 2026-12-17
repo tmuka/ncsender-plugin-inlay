@@ -489,7 +489,7 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
   if (S.length && vbit && otherT <= otherCut + (part === 'pocket' ? 1.5 : 0)) warnings.push({ kind: 'notool', text: part === 'pocket'
     ? `The plug board (${L(otherT)}) is too thin for this depth: the plug's cut is ${L(otherCut)} and needs about 1.5 mm behind it. Use a thicker plug board or a shallower depth before cutting the pocket.`
     : `The pocket board (${L(otherT)}) is no thicker than the pocket (${L(otherCut)}).` });
-  else if (part === 'plug' && T - depth < 1.5) warnings.push({ kind: 'thin', text: `The plug's stock leaves only ${L(T - depth)} behind the plug: use thicker wood so it holds.` });
+  else if (part === 'plug' && T > depth && T - depth < 1.5) warnings.push({ kind: 'thin', text: `The plug's stock leaves only ${L(T - depth)} behind the plug: use thicker wood so it holds.` });
 
   let flatTool = null;
   // Two end mills: always, never, or (auto) when a tool changer makes the change cheap

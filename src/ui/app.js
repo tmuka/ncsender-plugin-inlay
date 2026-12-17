@@ -289,7 +289,7 @@ export function mountApp(root, host, engine) {
     } catch (e) {
       if (seq === planSeq) S.error = e.message || String(e);
     }
-    if (seq === planSeq) { S.planning = false; render(); }
+    if (seq === planSeq) { S.planning = false; render(); goPending(); }
   }
 
   // ncCAM works in the browser that shows it. On a small computer (a
@@ -433,8 +433,11 @@ export function mountApp(root, host, engine) {
   function footer() {
     const back = `<button class="ncc-back" type="button" data-go="${S.step - 1}" ${S.step > 1 ? '' : 'disabled'}>Back</button>`;
     if (S.step === 1) {
-      const why = !S.a ? '' : !(S.job?.stock.thickness > 0) ? 'Give the stock’s thickness first.' : S.plan && !S.plan.ops.length ? 'Nothing is set to be cut.' : '';
-      return `${back}${why ? `<span class="ncc-foot-note">${why}</span>` : ''}<button class="ncc-next ${S.loading || S.planning ? 'busy' : ''}" type="button" data-go="2" ${S.plan && S.plan.ops.length && !S.loading && !S.planning ? '' : 'disabled'}>${S.loading || S.planning ? working(S.loading ? 'Reading…' : 'Planning…') : `Next: Stock ${ICONS.next}`}</button>`;
+      // A red problem (a board too thin, a glue gap too big) holds Next back, and says so here: the problems
+      // themselves are at the bottom of the settings, out of sight on a short screen
+      const bads = S.planning ? [] : badsOf(S.plan), why = !S.a ? '' : !(S.job?.stock.thickness > 0) ? 'Give the stock’s thickness first.' : S.plan && !S.plan.ops.length ? 'Nothing is set to be cut.' : '';
+      const note = bads.length ? `<span class="ncc-foot-note ncc-bad">${bads.length === 1 ? 'A problem to fix before going on.' : `${bads.length} problems to fix before going on.`} <button type="button" class="ncc-link" data-act="show-bad">Show</button></span>` : why ? `<span class="ncc-foot-note">${why}</span>` : '';
+      return `${back}${note}<button class="ncc-next ${S.loading || S.planning ? 'busy' : ''}" type="button" data-go="2" ${S.plan && S.plan.ops.length && !bads.length && !S.loading && !S.planning ? '' : 'disabled'}>${S.loading || S.planning ? working(S.loading ? 'Reading…' : 'Planning…') : `Next: Stock ${ICONS.next}`}</button>`;
     }
     if (S.step === 2) return `${back}<button class="ncc-next" type="button" data-go="3">Next: Operations ${ICONS.next}</button>`;
     if (S.step === 3) {
@@ -834,8 +837,10 @@ export function mountApp(root, host, engine) {
       </div>`;
   }
 
+  // The bits an op can take: every one of its kind in the Tool Library, in the magazine or not (one not in it is
+  // loaded by hand). Surface is a pocket op but faces a flat, so it takes surfacing bits too.
   function toolChoices(o) {
-    const kinds = o.kind === 'drill' ? ['drill'] : o.kind === 'face' ? ['surfacing', 'flat'] : o.kind === 'finish3d' ? ['ball', 'flat'] : o.kind === 'chamfer' || o.kind === 'vcarve' || o.role === 'vbit' ? ['vbit', 'chamfer'] : o.kind === 'thread' ? ['threadmill'] : ['online', 'cutout', 'inside'].includes(o.kind) ? ['flat', 'pen', 'drag knife'] : ['flat'];
+    const kinds = o.kind === 'drill' ? ['drill'] : o.kind === 'face' || o.role === 'surface' ? ['surfacing', 'flat'] : o.kind === 'finish3d' ? ['ball', 'flat'] : o.kind === 'chamfer' || o.kind === 'vcarve' || o.role === 'vbit' ? ['vbit', 'chamfer'] : o.kind === 'thread' ? ['threadmill'] : ['online', 'cutout', 'inside'].includes(o.kind) ? ['flat', 'pen', 'drag knife'] : ['flat'];
     const list = S.tools.filter((t) => kinds.includes(t.kind) && !(t.kind === 'flat' && (t.diameter < 0.5 || /laser|pin\b/i.test(t.name))) && (o.angle == null || Math.abs(t.angle / 2 - o.angle) <= 1.5)).sort((a, b) => b.diameter - a.diameter);
     return list.some((t) => t.id === o.tool.id) ? list : [o.tool, ...list];
   }
@@ -1161,7 +1166,34 @@ export function mountApp(root, host, engine) {
   }
 
   // ---------- events ----------
+  // The red warnings of a plan: what holds the next step back
+  function badsOf(plan) { return (plan?.warnings || []).filter((x) => x.kind === 'notool'); }
+  // Bring the first red warning into sight
+  function showBad() {
+    const el = root.querySelector('.ncc-body .ncc-hint.bad');
+    if (!el) return;
+    el.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    el.classList.remove('ncc-flash'); void el.offsetWidth; el.classList.add('ncc-flash');
+  }
+
+  // A tap on Next (or Back) while a typed number is still in its field: the field commits on the way (its change
+  // event, before the click), the page is planned again and redrawn, and the tap lands on a button that is no
+  // longer there. Remembered at pointerdown, and done once the plan is in; any other tap forgets it.
+  root.addEventListener('pointerdown', (e) => { const g = e.target.closest?.('[data-go]'); S.goAfter = g ? +g.dataset.go : null; }, true);
+  function goPending() {
+    const n = S.goAfter;
+    S.goAfter = null;
+    if (n == null || S.error || S.planning || S.loading) return;
+    if (S.step === 1 && n === 2) {
+      if (badsOf(S.plan).length) return showBad();
+      if (!S.plan?.ops.length) return;
+    }
+    if (n === 4 && !S.plan?.ops.some((o) => o.enabled)) return;
+    go(n);
+  }
+
   const go = (n) => {
+    S.goAfter = null;
     if (n < 1 || n > 4 || n > S.maxStep + 1) return;
     if (n === 4 && S.step !== 4) { PLAY.playing = false; S.step = 4; S.maxStep = 4; render(); replan(true); return; }
     S.step = n; S.maxStep = Math.max(S.maxStep, n);
@@ -1244,6 +1276,7 @@ export function mountApp(root, host, engine) {
     if (d.inlayDepthby) { S.job.inlay.depthBy = d.inlayDepthby; return changed(); }
     if (d.inlayAngle) { S.job.inlay.angle = +d.inlayAngle; delete S.job.toolOverride.vbit; return changed(); } // a new angle asked for: the bit picked before no longer stands
     if (d.act === 'save-both') return saveBoth(t);
+    if (d.act === 'show-bad') return showBad();
     if (d.act === 'vbit-auto') { delete S.job.toolOverride.vbit; return changed(); }
     if (d.zero) { S.job.zero.xy = d.zero; return changed(); }
     if (d.z) { S.job.zero.z = d.z; savePrefs({ zeroZ: d.z }); return changed(); }

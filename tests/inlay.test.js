@@ -642,6 +642,8 @@ test('round 1: a plug board too thin for the depth is flagged on the pocket too,
   // The plug's clearing goes below its board: the dialog holds Load and Save back for that (an op under the stock)
   assert.ok(plug.ops.some((o) => o.kind !== 'cutout' && o.zBottom < 0));
   assert.ok(plug.warnings.some((w) => w.kind === 'notool'));
+  // Only that one: no second note saying it leaves a negative amount behind the plug
+  assert.ok(!plug.warnings.some((w) => w.kind === 'thin'), plug.warnings.map((w) => w.text).join(' | '));
 });
 
 test('round 1: a glue gap no smaller than the depth is refused with a warning', () => {

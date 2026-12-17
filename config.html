@@ -139,6 +139,8 @@
   .ncc-hint svg { flex-shrink: 0; margin-top: 1px; color: var(--ncc-info); }
   .ncc-hint.bad { background: color-mix(in srgb, var(--color-danger, #e74c3c) 12%, transparent); }
   .ncc-hint.bad svg { color: var(--color-danger, #e74c3c); }
+  .ncc-hint.ncc-flash { animation: ncc-flash 1.2s ease-out 2; }
+  @keyframes ncc-flash { 50% { box-shadow: 0 0 0 3px var(--color-danger, #e74c3c); } }
   .ncc-ok { color: var(--color-success, #2ecc71); }
   .ncc-bad { color: var(--color-danger, #e74c3c); }
 
@@ -324,7 +326,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.0.1-mxr87c4g';
+  var BUILD = '0.0.1-mxrjffv7';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.tmuka.ncinlay/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncc-root');
