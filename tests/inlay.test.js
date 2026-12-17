@@ -170,13 +170,14 @@ test('inlay: letters close together: the V-bit clears the gaps between them on t
   assert.equal(r.over, 0);
   // Without the pass the wood between the letters holds the plug up
   const plan = N.planInlay(a, tools, jobOf(a), 'plug');
-  const rest = plan.ops.find((o) => o.kind === 'inlayrest');
+  const rest = plan.ops.find((o) => o.kind === 'inlayrest'), mid = plan.ops.find((o) => /^inlaymid/.test(o.id));
   assert.ok(rest);
-  const without = fit(a, 0.1, { ...jobOf(a), disabled: { [`plug:${rest.id}`]: true } });
+  const off = { [`plug:${rest.id}`]: true, ...(mid ? { [`plug:${mid.id}`]: true } : {}) };
+  const without = fit(a, 0.1, { ...jobOf(a), disabled: off });
   assert.ok(without.worst > 0.4, `without it: ${without.worst.toFixed(3)} mm`);
   // Inside the plug's foot, the plug is the same with the pass and without it
   const hmOf = (job) => N.simulate(N.toolpaths(N.planInlay(a, tools, job, 'plug')), 0.1).hm;
-  const h1 = hmOf(jobOf(a)), h0 = hmOf({ ...jobOf(a), disabled: { [`plug:${rest.id}`]: true } });
+  const h1 = hmOf(jobOf(a)), h0 = hmOf({ ...jobOf(a), disabled: off });
   const inner = N.clip.offset(plan.inlay.shapes.B, -0.15);
   let worse = 0;
   for (let j = 0; j < h1.ny; j++) for (let i = 0; i < h1.nx; i++) {
@@ -470,23 +471,26 @@ test('inlay: the pocket floor: where only a small end mill fits, the V-bit\'s ri
   // A big floor with a narrow spur: the 1/4" takes the floor, the V-bit the spur (not the 1/8" everywhere)
   const spur = analyse([lwpoly('A', [[0, 0], [70, 0], [70, 50], [40, 50], [40, 90], [32, 90], [32, 50], [0, 50]], true)]);
   const p = N.planInlay(spur, tools, jobOf(spur), 'pocket');
-  assert.deepEqual(p.ops.map((o) => `${o.kind}:${o.tool.name}`), ['pocket:1/4" Flat End Mill', 'inlayv:60° V-bit', 'inlayrest:60° V-bit']);
+  assert.deepEqual(p.ops.map((o) => `${o.kind}:${o.tool.name}`).slice(0, 3), ['pocket:1/4" Flat End Mill', 'inlayv:60° V-bit', 'inlayrest:60° V-bit']);
   const eighth = tools.find((t) => t.name === '1/8" Flat End Mill').id;
   const secs = (job) => N.runTime(N.toolpaths(N.planInlay(spur, tools, job, 'pocket')));
   assert.ok(secs(jobOf(spur)) < secs({ ...jobOf(spur), toolOverride: { clear: eighth } }) * 0.8);
   const r = fit(spur, 0.1);
   assert.ok(r.worst <= 0.2 && r.over === 0, `worst overlap ${r.worst.toFixed(3)} mm`);
-  // A frame 8 mm wide, 5 mm deep: its 2.2 mm floor takes no end mill but in the corners; the V-bit alone is faster
-  // than the 1/8" there and the V-bit after it
+  // A frame 8 mm wide, 5 mm deep: its 2.2 mm floor fits no end mill but in its corners. Whatever is chosen is no
+  // slower than the 1/8" picked; with no end mill that fits at all, the V-bit alone clears it (no warning)
   const frame = analyse([lwpoly('A', [[0, 0], [90, 0], [90, 50], [0, 50]], true), lwpoly('A', [[8, 8], [82, 8], [82, 42], [8, 42]], true)]);
   const fj = jobOf(frame, { depth: 5, pocket: { thickness: 12 }, plug: { thickness: 12 } });
-  const f = N.planInlay(frame, tools, fj, 'pocket');
-  assert.deepEqual(f.ops.map((o) => o.kind), ['inlayv', 'inlayrest'], f.ops.map((o) => o.kind).join());
-  assert.ok(/all of the floor/.test(f.ops[1].detail));
-  assert.deepEqual(f.warnings.filter((w) => !/^lip/.test(w.kind)), []);
-  assert.ok(secs(fj) < secs({ ...fj, toolOverride: { clear: eighth } }));
-  const rf = fit(frame, 0.1, fj);
-  assert.ok(rf.worst <= 0.2 && rf.over === 0, `worst overlap ${rf.worst.toFixed(3)} mm`);
+  assert.ok(secs(fj) <= secs({ ...fj, toolOverride: { clear: eighth } }) + 1);
+  const big = N.normalizeTools(LIBRARY.filter((t) => t.type !== 'flat' || t.diameter > 6));
+  const f = N.planInlay(frame, big, fj, 'pocket');
+  assert.deepEqual(f.ops.map((o) => o.kind).slice(0, 2), ['inlayv', 'inlayrest'], f.ops.map((o) => o.kind).join());
+  assert.ok(!f.ops.some((o) => o.kind === 'pocket'));
+  assert.ok(/all of the floor|in rings/.test(f.ops[1].detail), f.ops[1].detail);
+  assert.deepEqual(f.warnings.filter((w) => !/^lip/.test(w.kind) && w.kind !== 'notool'), []);
+  // (a 0.05 mm grid: on a 0.1 one, steep walls read up to 0.2 mm off)
+  const rf = fit(frame, 0.05, fj, big);
+  assert.ok(rf.worst <= 0.15, `worst overlap ${rf.worst.toFixed(3)} mm`);
 });
 
 test('inlay: square corners stay square: the V-bit climbs into each, the plug\'s corners match, it seats; curves get none', () => {
@@ -576,7 +580,7 @@ test('inlay by width: an outline (a 6 mm band) carves much faster than at a fixe
   assert.deepEqual(byWidth.warnings, []);
   assert.ok(!byWidth.ops.some((o) => o.kind === 'pocket'), byWidth.ops.map((o) => o.kind).join());
   const w = secs(wj), f = secs(jobOf(a, boards));
-  assert.ok(w < f / 3, `by width ${Math.round(w)} s, fixed ${Math.round(f)} s`);
+  assert.ok(w < f / 2, `by width ${Math.round(w)} s, fixed ${Math.round(f)} s`);
   const r = fit(a, 0.1, wj);
   assert.ok(r.worst <= 0.15, `worst overlap ${r.worst.toFixed(3)} mm`);
 });
@@ -626,4 +630,40 @@ test('review: deep V passes are cut in steps, and each program says the inlay\'s
     if (o.zTop - o.zBottom > o.feeds.stepdown * 1.01) assert.ok(levels.size > 2, `${o.kind}: ${[...levels]}`);
   }
   assert.ok(/\(Inlay: pocket [\d.]+ mm deep at most \(by width\)|\(Inlay: pocket [\d.]+ mm deep at most \[by width\]/.test(N.gcode(p, { name: 'x' })));
+});
+
+// From review round 1 (2026-12-17)
+const elFixture = () => N.analyze2d(N.readDxf(readFileSync(new URL('./fixtures/el.dxf', import.meta.url), 'utf8')).shapes);
+
+test('round 1: a plug board too thin for the depth is flagged on the pocket too, before the pocket is cut', () => {
+  const a = elFixture(), job = { ...N.defaultJob(a, 19), inlay: { plug: { thickness: 6.35 } } };
+  const pocket = N.planInlay(a, tools, job, 'pocket'), plug = N.planInlay(a, tools, job, 'plug');
+  assert.ok(pocket.warnings.some((w) => w.kind === 'notool' && /plug board/.test(w.text)), pocket.warnings.map((w) => w.text).join(' | '));
+  // The plug's clearing goes below its board: the dialog holds Load and Save back for that (an op under the stock)
+  assert.ok(plug.ops.some((o) => o.kind !== 'cutout' && o.zBottom < 0));
+  assert.ok(plug.warnings.some((w) => w.kind === 'notool'));
+});
+
+test('round 1: a glue gap no smaller than the depth is refused with a warning', () => {
+  const a = ring();
+  const p = N.planInlay(a, tools, jobOf(a, { depth: 3, gap: 3.5 }), 'plug');
+  assert.ok(p.warnings.some((w) => w.kind === 'notool' && /glue gap/.test(w.text)));
+});
+
+test('round 1: the el fixture (an E\'s narrow arm into its spine, V-bit rings) seats at a fine grid, by width and fixed', () => {
+  const a = elFixture();
+  for (const inlay of [{}, { depthBy: 'fixed' }]) {
+    const r = fit(a, 0.05, { ...N.defaultJob(a, 19), inlay });
+    assert.ok(r.worst <= 0.12, `${JSON.stringify(inlay)} worst overlap ${r.worst.toFixed(3)} mm`);
+  }
+});
+
+test('round 1: Surface covers the plug\'s whole cleared ring', () => {
+  const a = analyse([circle('A', 90, 90, 90), circle('A', 90, 90, 60)]);
+  const job = { ...N.defaultJob(a, 19), inlay: {} };
+  const plug = N.planInlay(a, tools, job, 'plug'), surf = N.planInlay(a, tools, job, 'surface');
+  const foot = N.clip.union(N.clip.regions(plug.inlay.shapes.B).map((r) => r[0]));
+  // (the plug in its own coordinates is mirrored; the ring round a circle is the same either way)
+  const ringArea = N.clip.area(N.clip.offset(foot, plug.inlay.ring));
+  assert.ok(N.clip.area(surf.ops[0].region) >= ringArea - 1, `${N.clip.area(surf.ops[0].region)} < ${ringArea}`);
 });

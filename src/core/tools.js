@@ -86,7 +86,7 @@ export function normalizeTools(list) {
       fluteLength: Number(t.dimensions?.flute_length) || null,
       flutes: Number(t.metadata?.flutes) || 2,
       cut: bitCut(t),
-      ...(/^(vbit|chamfer)$/.test(toolKind(t)) ? { angle: vAngle(t) } : {}),
+      ...(/^(vbit|chamfer)$/.test(toolKind(t)) ? { angle: vAngle(t), angleGuessed: vAngleGuessed(t) } : {}),
       ...(toolKind(t) === 'threadmill' ? threadMill(t) : {}),
     }));
 }
@@ -129,6 +129,9 @@ export function vAngle(t) {
   const a = m ? Number(m[1]) : 0;
   return a > 0 && a < 180 ? a : 90;
 }
+
+// Whether vAngle had to guess (no taper_angle, no angle in the name)
+export const vAngleGuessed = (t) => !(Number(t.dimensions?.taper_angle) > 0 && Number(t.dimensions?.taper_angle) < 90) && !/(\d{2,3}(?:\.\d+)?)\s*(?:°|º|deg\b|degrees?\b)/i.test(String(t.name || ''));
 
 // grblHAL's $SPINDLESH lines, one per spindle driver:
 // [SPINDLE:<id>|<number, or - when not enabled>|<type>|<caps>|<name>|<min>,<max>]

@@ -155,12 +155,30 @@ files and do it the same way. (The same block would let ncCut2D reopen a drawing
     is a band step x depth; the plug's ring has solid wood at its outer edge. TONY x2 by width: 2103 s to 1028 s
     (V-bit only); the spur pocket: 1/4" + V rest 242 s (1/8" alone 519, two end mills 276).
 
+- **Review round 1, 2026-12-17** (a fresh agent; "not satisfied"). Fixed:
+  - a plug board too thin for the depth: flagged (bad) on the pocket as well as the plug; step 4 marks any op but
+    the cut-out going below its board's bottom as bad, which holds Load and Save all three back.
+  - ridges past the V-bit's last ring (up to step/k - g over the plug's face, 0.19 mm at 60 deg): a pass down the
+    centre lines of what the rings take (`inlaymid`), one level, and a half-step ring when they run out.
+  - a narrow arm joining a floor (the el fixture's E, 0.32 mm): centre lines are split into points 0.2 mm apart
+    before keep, so an edge half under the floor keeps its other half.
+  - plug centre lines into gap tips in fixed mode too; V passes in levels of equal area (about 6 mm2 each, a full
+    V's area is depth^2 k), feeds sized by the cone's width; rest rings ramp in along the ring at 15 degrees.
+  - Surface: the wood picker sets the plug board's wood; its area is the plug's real cleared ring (plan.inlay.ring).
+  - a glue gap no smaller than the depth: refused (bad warning). A guessed V angle (no taper angle, no angle in the
+    name) is said so in the V-bit note.
+  - the plug weighs end mills that fit its ring, each with the V-bit's rings for what it leaves; with a blank lip,
+    the next two end mills up are also planned with a lip just wide enough for them and timed (TONY's plug 2724 s
+    to 704 s without a tool changer).
+  Not changed: a clearing bit picked for one part applies to the other part's matching step (the user asked for
+  that earlier).
+
 ## Known limits (prototype)
 
 - **Narrow places: depth by width** (built 2026-12-16, `inlay.depthBy` 'width', the default; 'fixed' is the old way,
   which drops parts narrower than 2 d k, warned). A V-carve: the pocket is S inset by t k at each depth t, no deeper
-  than the max (`maxDepth`, blank: a third of the pocket board, the plug's wall + surface gap leaving 3 mm of plug
-  board, and the V-bit's reach). d is the deepest it really goes (less than the max when no place is that wide).
+  than the max (`maxDepth`, blank: a third of the pocket board and the V-bit's reach; not the plug board, which
+  is checked and warned on both parts). d is the deepest it really goes (less than the max when no place is that wide).
   Wide areas get the floor and wall pass as before; narrow places get the V-bit down their centre lines
   (`inlaycentre`, src/core/medial.js: Delaunay of points 0.15 mm apart on the outline, triangle circle centres,
   lines kept where the two outline points are 20 degrees or more apart round the circle; depth from the true

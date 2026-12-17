@@ -96,7 +96,6 @@ export function centreLines(S, maxR, { step = 0.15, minAngle = (20 * Math.PI) / 
     if (!out.inside(ux, uy)) { ux = mx; uy = my; } else if (R > maxR * 1.5 + 2 * h) continue;
     const r = out.dist(ux, uy);
     if (r > maxR * 1.5 + 2 * h) continue;
-    if (keep && !keep(ux, uy, r)) continue;
     node[t] = nx.length; nx.push(ux); ny.push(uy); nr.push(r);
   }
   // Lines between neighbouring triangles across an edge whose ends are on two sides
@@ -113,7 +112,27 @@ export function centreLines(S, maxR, { step = 0.15, minAngle = (20 * Math.PI) / 
     if (2 * Math.asin(Math.min(1, chord / (2 * R))) < minAngle && chord < 2 * R * 0.999) continue;
     adj[p].push(q); adj[q].push(p);
   }
-  return tours(adj, nx, ny, nr);
+  const paths = tours(adj, nx, ny, nr);
+  if (!keep) return paths;
+  // keep, point by point along the lines (0.2 mm apart, each with its true distance): a line from a place to keep
+  // into one to skip (a narrow arm running into a floor) keeps its part up to where it's covered
+  const kept = [];
+  for (const p of paths) {
+    let cur = [];
+    const add = (x, y, r) => {
+      if (out.inside(x, y) && keep(x, y, r)) cur.push([x, y, r]);
+      else { if (cur.length > 1) kept.push(cur); cur = []; }
+    };
+    for (let i = 0; i < p.length; i++) {
+      if (i) {
+        const [ax, ay] = p[i - 1], [bx, by] = p[i], n = Math.floor(Math.hypot(bx - ax, by - ay) / 0.2);
+        for (let j = 1; j <= n; j++) { const x = ax + ((bx - ax) * j) / (n + 1), y = ay + ((by - ay) * j) / (n + 1); add(x, y, out.dist(x, y)); }
+      }
+      add(p[i][0], p[i][1], p[i][2]);
+    }
+    if (cur.length > 1) kept.push(cur);
+  }
+  return kept;
 }
 
 // The graph's lines as continuous paths

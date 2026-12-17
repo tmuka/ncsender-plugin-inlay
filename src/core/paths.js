@@ -674,13 +674,34 @@ function onLine(path, lines, fd, zTop, zBottom) {
 // tip on the outline, its cone cutting the slope above). Ramps in along the
 // loop, then a lap at depth. Nothing else is cut with it, so one pass.
 // The V-bit through what the end mill left: each ring with its own depth at each point ([x, y, z])
+// Closed rings, each point [x, y, z], each a band beside what's cut: one lap, ramping in along the ring at the
+// ramp angle (no plunge into the wood; a ring shorter than its ramp goes down at the plunge rate), then on round
+// to where the ramp began.
 function vRest(path, loops, fd, zTop) {
+  const ramp = Math.tan(((fd.rampAngle || 15) * Math.PI) / 180);
   for (const pts of nearestFirst(loops.map((l) => [l]), path.at).map((g) => g[0])) {
-    const [x0, y0, z0] = pts[0];
+    const n = pts.length, [x0, y0, z0] = pts[0];
+    let len = 0;
+    for (let i = 0; i < n; i++) len += Math.hypot(pts[(i + 1) % n][0] - pts[i][0], pts[(i + 1) % n][1] - pts[i][1]);
     path.goTo(x0, y0, zTop);
-    path.feed(x0, y0, z0, fd.plunge);
-    for (const [x, y, z] of pts.slice(1)) path.feed(x, y, z, fd.feed);
-    path.feed(x0, y0, z0, fd.feed);
+    if (len < (zTop - z0) / ramp) {
+      path.feed(x0, y0, z0, fd.plunge);
+      for (const [x, y, z] of pts.slice(1)) path.feed(x, y, z, fd.feed);
+      path.feed(x0, y0, z0, fd.feed);
+    } else {
+      // Down along the ring, no lower than the line falling from the top at the ramp angle; once that line is
+      // below the ring's lowest point, one more whole lap
+      let low = Infinity;
+      for (const q of pts) if (q[2] < low) low = q[2];
+      const end = (zTop - low) / ramp + len;
+      let s = 0;
+      path.feed(x0, y0, zTop, fd.plunge);
+      for (let i = 1; s < end; i++) {
+        const [px, py] = pts[(i - 1) % n], [x, y, z] = pts[i % n];
+        s += Math.hypot(x - px, y - py);
+        path.feed(x, y, Math.max(z, zTop - s * ramp), fd.feed);
+      }
+    }
     path.retract();
   }
 }
@@ -689,10 +710,12 @@ function vRest(path, loops, fd, zTop) {
 // tip climbs the line and comes back down (a V-carve's square corner), then goes on round.
 // Open paths, each point [x, y, z]: down at the first, through the rest, up (a V-carve's centre lines). Deeper than
 // a step-down, in levels: each pass no lower than its level, back and forth so the tool stays down between them.
-function vOpen(path, loops, fd, zTop) {
+function vOpen(path, loops, fd, zTop, opLevels = null) {
   for (let pts of nearestFirst(loops.map((l) => [l]), path.at).map((g) => g[0])) {
-    const low = Math.min(...pts.map((q) => q[2]));
-    const levels = depthLevels(zTop, low, fd.stepdown);
+    let low = Infinity;
+    for (const q of pts) if (q[2] < low) low = q[2];
+    // (the op's levels down to this path's lowest point)
+    const levels = opLevels ? [...opLevels.filter((z) => z > low + 1e-6), low] : depthLevels(zTop, low, fd.stepdown);
     const [x0, y0] = pts[0];
     path.goTo(x0, y0, zTop);
     levels.forEach((lv, n) => {
@@ -705,7 +728,7 @@ function vOpen(path, loops, fd, zTop) {
   }
 }
 
-function vContour(path, loops, fd, zTop, zBottom, corners = []) {
+function vContour(path, loops, fd, zTop, zBottom, corners = [], levels = null) {
   for (const pts of nearestFirst(loops.map((l) => [l]), path.at).map((g) => g[0])) {
     const loop = new Loop(pts);
     const mine = new Map();
@@ -728,7 +751,7 @@ function vContour(path, loops, fd, zTop, zBottom, corners = []) {
     path.feed(x, y, zTop, fd.plunge);
     // A lap a step-down at a time (a V-carve's wall in solid wood is deep), the corners on the last
     let zFrom = zTop, at = 0;
-    for (const z of depthLevels(zTop, zBottom, fd.stepdown)) {
+    for (const z of levels || depthLevels(zTop, zBottom, fd.stepdown)) {
       at = rampAndLap(path, loop, at, zFrom, z, fd, null, Math.abs(z - zBottom) < 1e-9 ? onStop : null);
       zFrom = z;
     }
@@ -1177,9 +1200,9 @@ export function toolpaths(p) {
       case 'cutout': cutout(path, op.region, r, fd, zTop, op.zBottom, op.tabs === false ? { ...p.job, tabs: { ...p.job.tabs, enabled: false } } : p.job, op.rough ? 0 : allowance); break;
       case 'inside': insideProfile(path, op.loops, r, fd, zTop, op.zBottom, p.job, allowance, op.tabs); break;
       case 'online': case 'vcarve': onLine(path, op.lines, fd, zTop, op.zBottom); break;
-      case 'inlayv': vContour(path, op.loops, fd, zTop, op.zBottom, op.corners); break;
+      case 'inlayv': vContour(path, op.loops, fd, zTop, op.zBottom, op.corners, op.levels); break;
       case 'inlayrest': vRest(path, op.loops, fd, zTop); break;
-      case 'inlaycentre': vOpen(path, op.loops, fd, zTop); break;
+      case 'inlaycentre': vOpen(path, op.loops, fd, zTop, op.levels); break;
       // Edges on the model's top stand on any stock left above it (no
       // facing): the same outline, higher (the cut-out and pockets went
       // through it), so the pass moves up with them

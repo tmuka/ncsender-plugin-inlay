@@ -15,8 +15,10 @@ const CHAMFER = { size: 1, min: 0.5, max: 6, step: 0.5 };
 
 const STEPS = ['Drawing', 'Stock & Zero', 'Operations', 'Preview & Load'];
 const PARTS = { pocket: 'Pocket', plug: 'Plug', surface: 'Surface' };
-// The Surface program is for the pocket board once the plugs are glued in: it takes that board's wood and thickness
+// The Surface program is for the pocket board once the plugs are glued in: its thickness is that board's, but what
+// it cuts is the plug board's backing, so its wood is the plug's
 const boardOf = (part) => (part === 'surface' ? 'pocket' : part);
+const woodOf = (part) => (part === 'surface' ? 'plug' : part);
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clock = (sec) => { const s = Math.max(0, Math.round(sec)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -102,7 +104,7 @@ export function mountApp(root, host, engine) {
   // as QuickCut): shown and read in the machine's units, kept in mm
   const imperial = () => S.units === 'in';
   // The part on show: its wood and thickness are the job's (what steps 2-4 read)
-  const syncMaterial = () => { const m = S.job.inlay[boardOf(S.job.inlayPart)]; S.job.material = m.material; S.job.stock.thickness = m.thickness; };
+  const syncMaterial = () => { const b = S.job.inlay[boardOf(S.job.inlayPart)], w = S.job.inlay[woodOf(S.job.inlayPart)]; S.job.material = w.material; S.job.stock.thickness = b.thickness; };
   const fmt = (mm) => formatMm(mm, imperial());
   const mmOf = (t) => { const v = textToMm(t.value, imperial()); return v != null && Number.isFinite(v) && v > 0 ? v : null; };
   let planSeq = 0;
@@ -584,7 +586,8 @@ export function mountApp(root, host, engine) {
     if (!op) return 'The nearest in your Tool Library that reaches the depth. Both parts use the same bit.';
     const asked = S.job.inlay.angle;
     if (S.job.toolOverride?.vbit != null) return `Using ${esc(op.tool.name)} (${Math.round(op.tool.angle)}\u00b0), picked in Operations for the pocket, the plug and the surface.`;
-    return `Using ${esc(op.tool.name)} (${Math.round(op.tool.angle)}\u00b0)${Math.round(op.tool.angle) === asked ? '' : `: no ${asked}\u00b0 bit in your Tool Library reaches the depth`}. Both parts use it.`;
+    const guess = op.tool.angleGuessed ? ` Its angle isn\u2019t in the Tool Library (taper angle) or its name, so ${Math.round(op.tool.angle)}\u00b0 is a guess: set it there, or both parts are cut for the wrong wall.` : '';
+    return `Using ${esc(op.tool.name)} (${Math.round(op.tool.angle)}\u00b0)${Math.round(op.tool.angle) === asked || op.tool.angleGuessed ? '' : `: no ${asked}\u00b0 bit in your Tool Library reaches the depth`}. Both parts use it.${guess}`;
   };
 
   // The settings as a drawing, redrawn as they change (while typing, before the value is committed)
@@ -1123,6 +1126,9 @@ export function mountApp(root, host, engine) {
     for (const btn of bar.querySelectorAll('[data-speed]')) btn.classList.toggle('sel', +btn.dataset.speed === PLAY.speed);
   }
 
+  // Operations that go below the stock's bottom, other than a cut-out (which goes through on purpose)
+  const tooDeep = (p) => p.ops.filter((o) => o.enabled && o.kind !== 'cutout' && o.zBottom < (p.stock.bottom ?? 0) - 1e-6);
+
   // The whole program cut once, up front, for the checks.
   function runChecks(p) {
     setTimeout(() => {
@@ -1141,6 +1147,9 @@ export function mountApp(root, host, engine) {
       items.push(used.every((t) => t.fluteLength)
         ? { state: 'ok', text: 'Every tool is long enough for its depth' }
         : { state: 'info', text: 'Some tools have no cutting length in the Tool Library, so their depth isn’t checked.' });
+      // Below the board's bottom (the cut-out aside, which is meant to): the board is too thin for its cut
+      const deep = tooDeep(p);
+      if (deep.length) items.push({ state: 'bad', text: `${deep.map((o) => o.label).join(', ')} go${deep.length > 1 ? '' : 'es'} below the bottom of the ${L(p.stock.thickness)} board, into the spoilboard. Use thicker wood or a shallower depth.` });
       const cut = p.ops.find((o) => o.kind === 'cutout' && o.enabled);
       if (cut) items.push({ state: 'ok', text: `The cut-out goes ${L(p.job.throughDepth, S.units === 'in' ? 3 : 1)} into the spoilboard${p.job.tabs.enabled ? `, with ${p.job.tabs.count} tabs` : ''}` });
       if (p.warnings.some((w) => w.kind === 'undercut')) items.push({ state: 'info', text: 'Some features are on the other side. Cut this side, then turn the part over and make a program for that side. Pins (the Spoilboard Toolbox plugin can set them up) put it back in the same place.' });
@@ -1226,7 +1235,7 @@ export function mountApp(root, host, engine) {
     const d = t.dataset;
     if (d.go) return go(+d.go);
     if (d.stockT !== undefined) { if (S.stockT > 0) S.job.stock.thickness = S.stockT; return changed(); }
-    if (d.material) { S.job.inlay[boardOf(S.job.inlayPart)].material = d.material; syncMaterial(); return changed(); }
+    if (d.material) { S.job.inlay[woodOf(S.job.inlayPart)].material = d.material; syncMaterial(); return changed(); }
     if (d.part) return d.part === S.job.inlayPart ? undefined : setPart(d.part);
     if (d.inlayCutout) { S.job.inlay.cutout = d.inlayCutout; return changed(); }
     if (d.inlayTwobits) { S.job.inlay.twoBits = d.inlayTwobits; return changed(); }
@@ -1468,6 +1477,7 @@ export function mountApp(root, host, engine) {
         });
         // (as Load: a program whose fast moves go into the material is not saved)
         if (r.collisions?.length) throw new Error(`the ${part} program has ${r.collisions.length} fast move${r.collisions.length > 1 ? 's' : ''} into the material; nothing more was saved`);
+        if (tooDeep(r.plan).length) throw new Error(`the ${part} program cuts below its board's bottom (the board is too thin); nothing more was saved`);
         const path = await freePath(programName(part));
         const saved = await api.post('/api/gcode-files/file/save', { path, content: r.gcode });
         if (!saved.ok) throw new Error(`save failed (${saved.status})`);
