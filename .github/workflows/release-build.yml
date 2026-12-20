@@ -57,9 +57,9 @@ jobs:
           mkdir -p "tmp/$PLUGIN_ID"
 
           # The built plugin only: lib/ (built and committed), config.html,
-          # manifest, logo, licences. Sources, tests and dev tools stay out.
-          rsync -av --exclude='.git' --exclude='.github' --exclude='.scripts' --exclude='dist' --exclude='latest_release.md' --exclude='tmp' \
-            --exclude='node_modules' --exclude='src' --exclude='tests' --exclude='dev' --exclude='docs/images' --exclude='build.mjs' \
+          # manifest, logo, licences. Sources, tests, docs and dev tools stay out.
+          rsync -av --exclude='.git' --exclude='.claude' --exclude='.github' --exclude='.scripts' --exclude='dist' --exclude='latest_release.md' --exclude='tmp' \
+            --exclude='node_modules' --exclude='src' --exclude='tests' --exclude='dev' --exclude='docs' --exclude='build.mjs' \
             --exclude='package.json' --exclude='package-lock.json' --exclude='.gitignore' ./ "tmp/$PLUGIN_ID/"
 
           # Create zip from the temporary directory
