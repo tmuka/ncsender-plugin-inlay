@@ -8,6 +8,7 @@ import * as store from './store.js';
 import { readSvg } from './svg.js';
 import { renderSection } from './section.js';
 import { loadPdfjs } from './pdfjs.js';
+import { TextEditor } from './text.js';
 import { wireUnitFields, wireSteppers, textToMm, formatMm } from 'ncsender-unit-input';
 
 // Add Chamfer to top surfaces: width in mm (as ncCAM)
@@ -15,6 +16,11 @@ const CHAMFER = { size: 1, min: 0.5, max: 6, step: 0.5 };
 
 const STEPS = ['Drawing', 'Stock & Zero', 'Operations', 'Preview & Load'];
 const PARTS = { pocket: 'Pocket', plug: 'Plug', surface: 'Surface' };
+// A sign is one part of its own (Make: Inlay | Sign); its board is the job's inlay.sign
+const PART_NAMES = { ...PARTS, sign: 'Sign' };
+const isSign = (job) => job?.inlayPart === 'sign';
+// Text's own settings (the delta and how it is set out), kept with the job in Recent drawings
+const TEXT_DEFAULTS = { doc: null, lineSpacing: 1, letterSpacing: 0, angle: 0 };
 // The Surface program is for the pocket board once the plugs are glued in: its thickness is that board's, but what
 // it cuts is the plug board's backing, so its wood is the plug's
 const boardOf = (part) => (part === 'surface' ? 'pocket' : part);
@@ -97,8 +103,12 @@ export function mountApp(root, host, engine) {
     // The drawing: as read (raw), at S.scale (a: analyze2d), its decision
     // groups, the shapes selected
     raw: null, a: null, groups: [], sel: new Set(), info: null,
+    // Where the drawing comes from: a file, or typed (Text: its settings, and the key it is kept under)
+    source: 'file', text: null, textKey: null,
   };
   const viewer = new Viewer();
+  // The Text editor: one element kept across redraws, as the viewer is
+  const textEd = new TextEditor(host, { imperial: () => S.units === 'in', onChange: () => textSoon() });
   // A slot past the magazine is still a change by hand
   const inMagazine = (t) => !!t.toolNumber && (!S.slots || t.toolNumber <= S.slots);
   // Sizes in the user's units (ncSender's Units setting); mm inside
@@ -178,6 +188,7 @@ export function mountApp(root, host, engine) {
     const name = last ? last.name : file.name;
     if (!DRAWING.test(name)) { S.error = /\.(step|stp|stl|3mf)$/i.test(name) ? 'That’s a 3D part: open it in ncCAM. inlays reads drawings: DXF, SVG, PDF or AI.' : 'Open a DXF, SVG, PDF or AI drawing.'; render(); return; }
     S.fromRecent = !file; // a drawing kept in this browser, not read from the file just now
+    S.source = 'file'; S.text = null; S.textKey = null;
     S.fileName = name; S.loading = `Reading ${name}…`; S.error = ''; S.plan = null; S.result = null; S.a = null; S.part = null; S.sel = new Set();
     S.step = 1; S.maxStep = 1;
     render();
@@ -249,7 +260,7 @@ export function mountApp(root, host, engine) {
     if (keep?.material) keep = { ...keep, material: N.materialKey(keep.material) };
     S.job = keep ? { ...fresh, ...keep, stock: { ...fresh.stock, ...keep.stock, ...(keep.stock?.fit !== false ? { width: fresh.stock.width, depth: fresh.stock.depth } : {}) }, groups: keep.groups || {}, shapes: keep.shapes || {} } : fresh;
     S.job.inlay = N.inlayOf(S.job);
-    S.job.inlayPart = { plug: 'plug', male: 'plug', surface: 'surface' }[S.job.inlayPart] || 'pocket';
+    S.job.inlayPart = { plug: 'plug', male: 'plug', surface: 'surface', sign: 'sign' }[S.job.inlayPart] || 'pocket';
     syncMaterial();
     // Shapes are numbered as read: a saved per-shape choice past the end is stale
     for (const i of Object.keys(S.job.shapes)) if (+i >= S.a.shapes.length) delete S.job.shapes[i];
@@ -266,6 +277,41 @@ export function mountApp(root, host, engine) {
       render();
     });
     return sizing;
+  }
+
+  // ---------- Text ----------
+  // A new text, or one kept in this browser (kept: its record and key)
+  async function openText(kept = null) {
+    ++loadSeq; // (a drawing still being read is dropped)
+    S.source = 'text'; S.error = ''; S.fromRecent = false; S.loading = '';
+    S.text = { ...TEXT_DEFAULTS, ...kept?.text };
+    S.textKey = kept?.key || `text:${Date.now().toString(36)}`;
+    S.a = null; S.raw = null; S.plan = null; S.part = null; S.result = null; S.sel = new Set(); S.step = 1; S.maxStep = 1;
+    S.job = kept?.job || null; S.bytes = null; S.partKey = S.textKey;
+    S.fileName = kept?.name || 'Text';
+    render();
+    try { await textEd.setDoc(S.text.doc); } catch (e) { S.error = e.message || String(e); render(); return; }
+    buildText();
+  }
+  // Typing: the letters are set out again a moment after the last key
+  let textTimer = null, textSeq = 0;
+  function textSoon() { clearTimeout(textTimer); textTimer = setTimeout(buildText, 300); }
+  async function buildText() {
+    if (S.source !== 'text') return;
+    const seq = ++textSeq, t = S.text;
+    let r;
+    try { r = await textEd.build({ lineSpacing: t.lineSpacing, letterSpacing: t.letterSpacing, angle: t.angle }); } catch (e) { S.error = e.message || String(e); render(); return; }
+    if (seq !== textSeq || S.source !== 'text') return;
+    t.doc = textEd.getDoc();
+    S.error = '';
+    S.fileName = `${N.textName(t.doc?.ops) || 'Text'}.text`;
+    S.info = { units: 'mm', notes: r.missing.length ? `No font here has ${r.missing.join(' ')}: left out.` : '' };
+    S.bytes = new TextEncoder().encode(JSON.stringify(t)).buffer; S.partKey = S.textKey;
+    S.result = null; S.simChecks = null;
+    if (!r.shapes.length) { S.a = null; S.raw = null; S.plan = null; S.part = null; render(); return; }
+    S.raw = r.shapes; S.scale = 1; S.orient = { turn: 0, fx: false, fy: false };
+    await sized(S.job);
+    remember();
   }
 
   async function replan(paths = false) {
@@ -333,7 +379,7 @@ export function mountApp(root, host, engine) {
   function remember() {
     if (!S.bytes || !S.job) return;
     clearTimeout(saveTimer);
-    const record = { name: S.fileName, bytes: S.bytes, job: S.job, scale: S.scale, orient: S.orient, savedAt: Date.now() };
+    const record = { name: S.fileName, bytes: S.bytes, job: S.job, scale: S.scale, orient: S.orient, savedAt: Date.now(), ...(S.source === 'text' ? { text: S.text } : {}) };
     const key = S.partKey, first = S.recent[0]?.key !== key;
     saveTimer = setTimeout(async () => {
       S.recent = await store.keep(record, S.recent, key);
@@ -342,6 +388,7 @@ export function mountApp(root, host, engine) {
   }
   async function openRecent(key) {
     const kept = await store.load(`part:${key}`);
+    if (kept?.text) return openText({ ...kept, key });
     if (kept?.bytes) return openFile(null, kept);
     S.recent = await store.forget(key, S.recent);
     S.error = 'That drawing is no longer kept in this browser.';
@@ -373,10 +420,12 @@ export function mountApp(root, host, engine) {
     if (el.dataset.tabcount !== undefined) return { step: 1, min: 1, max: 12 };
     if (el.dataset.tabsize) return imp ? { step: 0.02, min: 0.02, max: 0.4 } : { step: 0.5, min: 0.5, max: 10 };
     if (el.dataset.chamfersize !== undefined) return imp ? { step: 0.02, min: 0.02, max: 0.236 } : { step: 0.5, min: 0.5, max: 6 };
+    if (el.dataset.zeroOff) return { step: imp ? 0.0625 : 1, min: imp ? -40 : -1000, max: imp ? 40 : 1000 };
     return { step: imp ? 0.0625 : 1, min: 0 };
   };
   function render() {
     if (!root.isConnected) return;
+    const caret = textEd.keepFocus(); // (the editor is moved below: its caret goes back)
     const scrolled = root.querySelector('[data-keep-scroll]');
     const keepTop = scrolled ? scrolled.scrollTop : 0;
     // The page itself scrolls on a tall dialog (steps 1 and 2 in portrait):
@@ -386,12 +435,12 @@ export function mountApp(root, host, engine) {
     root.dataset.step = S.step;
     const step = S.step;
     const lede = [
-      S.a ? 'Every closed shape is inlaid: a pocket in one wood and a plug in another. Set how deep, and how snug.' : 'Drop a drawing of the shapes to inlay: letters, a logo, a pattern.',
-      'Pick the wood for the part you are looking at. The pocket and the plug are cut from different boards.',
+      isSign(S.job) && S.a ? 'V-carved in one board, as deep as each place\u2019s width lets the V-bit go. Lines are engraved, Outline letters followed.' : S.a ? 'Every closed shape is inlaid: a pocket in one wood and a plug in another. Set how deep, and how snug.' : S.source === 'text' ? 'Type the words, and pick a font and a size for any of them.' : 'Drop a drawing of the shapes to inlay: letters, a logo, a pattern. Or type text.',
+      isSign(S.job) ? 'Pick the board\u2019s wood, and where zero is.' : 'Pick the wood for the part you are looking at. The pocket and the plug are cut from different boards.',
       'Tools are picked from your Tool Library. Change any of them, or just continue.',
       'Watch the cut play through. When it looks right, load it.',
     ][step - 1];
-    const title = [S.a ? 'The inlay' : 'Open your drawing', 'What are you cutting it from?', 'Here’s the plan', S.simChecks && !S.simChecks.ok ? 'Check the warnings' : 'Ready to cut'][step - 1];
+    const title = [isSign(S.job) && S.a ? 'The sign' : S.a ? 'The inlay' : S.source === 'text' ? 'Type your text' : 'Open your drawing', 'What are you cutting it from?', 'Here’s the plan', S.simChecks && !S.simChecks.ok ? 'Check the warnings' : 'Ready to cut'][step - 1];
     root.innerHTML = `
       <nav class="ncc-rail" aria-label="Steps">
         <div class="ncc-rail-head"><div class="ncc-eyebrow">Plugin</div><div class="ncc-rail-title">inlays<span class="ncc-beta">Beta</span></div><div class="ncc-rail-sub">V-bit inlays: a pocket and its plug</div></div>
@@ -415,6 +464,8 @@ export function mountApp(root, host, engine) {
     // - value + buttons on the length fields (wired again for each redraw)
     if (steppers) steppers.unwire();
     steppers = wireSteppers(root, { selector: 'input[data-unit], input[data-tabcount]', imperial, stepOf: stepSpec });
+    const ts = root.querySelector('[data-text-editor]');
+    if (ts) { ts.replaceWith(textEd.el); textEd.restoreFocus(caret); }
     const slot = root.querySelector('[data-viewer]');
     if (slot) {
       slot.replaceWith(viewer.el);
@@ -457,12 +508,13 @@ export function mountApp(root, host, engine) {
   const CUT_COLORS = { outside: OP_COLORS.cutout, inside: OP_COLORS.inside, pocket: OP_COLORS.pocket, online: OP_COLORS.online, vcarve: OP_COLORS.vcarve, off: '#8a94a3' };
   const ACCEPT = '.dxf,.svg,.pdf,.ai,.DXF,.SVG,.PDF,.AI';
   function stepDrawing() {
+    if (S.source === 'text') return stepTyped();
     if (!S.a && !S.loading) {
       return `<div class="ncc-drop" data-drop>
         <div class="ncc-drop-icon">${ICONS.upload}</div>
         <h2>Drop a DXF, SVG, PDF or AI file here</h2>
         <p>A drawing to size, from Fusion, Inkscape, Illustrator, LibreCAD or QCAD. Every closed shape is inlaid: a pocket in one board and a plug, mirrored, in another, then a pass to surface it flush.</p>
-        <label class="ncc-btn" style="display: inline-flex; align-items: center; gap: 8px">Open file<input type="file" accept="${ACCEPT}" data-file hidden></label>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center"><label class="ncc-btn" style="display: inline-flex; align-items: center; gap: 8px">Open file<input type="file" accept="${ACCEPT}" data-file hidden></label><button type="button" class="ncc-btn muted" data-act="text-new" title="Type words and pick their fonts: they are the drawing">Type text</button></div>
         ${S.error ? `<div class="ncc-hint bad" style="max-width: 520px">${ICONS.warn}<span>${esc(S.error)}</span></div>` : ''}
         ${recentList().length ? `<div class="ncc-recent"><div class="ncc-recent-h">Recent drawings <span>kept in this browser</span></div>
           ${recentList().map((r) => `<div class="ncc-recent-row"><button class="ncc-recent-open" type="button" data-recent-open="${esc(r.key)}"><span class="ncc-file-name">${esc(r.name)}</span><span class="ncc-file-sub">${when(r.savedAt)}</span></button><button class="ncc-recent-x" type="button" data-forget="${esc(r.key)}" aria-label="Forget ${esc(r.name)}" title="Forget">${ICONS.close}</button></div>`).join('')}</div>` : ''}
@@ -485,10 +537,73 @@ export function mountApp(root, host, engine) {
           </div>
         </div>
         <div class="ncc-drawing" data-drawing>${a ? drawingSvg() : busyBox(S.loading || 'Reading…', 'position: static; flex: 1')}</div>
-        <div class="ncc-row-sub" style="margin: 0">Closed shapes are inlaid (a hole inside a shape stays wood). Open lines are left out.</div>
+        <div class="ncc-row-sub" style="margin: 0">${isSign(S.job) ? 'Closed shapes are V-carved, open lines engraved.' : 'Closed shapes are inlaid (a hole inside a shape stays wood). Open lines are left out.'}</div>
       </div>
       <div class="ncc-col ncc-side" data-keep-scroll="cuts">
-        ${a ? `${sectionCard()}${sizeCard()}${inlayCard()}${planHints(true)}` : ''}
+        ${a ? `${makeCard()}${isSign(S.job) ? `${sizeCard()}${signCard()}` : `${sectionCard()}${sizeCard()}${inlayCard()}`}${planHints(true)}` : ''}
+      </div>`;
+  }
+
+  // Step 1 for typed text: the editor over the letters as they will be cut; where they go, and what to make
+  function stepTyped() {
+    const a = S.a, j = S.job;
+    const pick = recentList().length ? `<select class="ncc-select ncc-recent-pick" data-recent aria-label="Recent drawings and texts"><option value="">Recent\u2026</option>${recentList().map((r) => `<option value="${esc(r.key)}">${esc(r.name)} \u00b7 ${when(r.savedAt)}</option>`).join('')}</select>` : '';
+    return `
+      <div class="ncc-card ncc-viewcard ncc-grow ncc-txt-card">
+        <div class="ncc-file">
+          <div style="min-width: 0"><div class="ncc-file-name">Text</div>
+            <div class="ncc-file-sub ncc-mono">${a ? `${n(a.size[0])} \u00d7 ${L(a.size[1])}` : '&nbsp;'}</div></div>
+          <div style="display: flex; gap: 8px; align-items: center">${pick}<button type="button" class="ncc-btn muted" data-act="text-close" style="white-space: nowrap">Open a drawing</button></div>
+        </div>
+        <div data-text-editor></div>
+        <div class="ncc-drawing" data-drawing>${a ? drawingSvg() : `<div class="ncc-txt-empty">${S.error ? esc(S.error) : 'The letters show here as they will be cut.'}</div>`}</div>
+      </div>
+      <div class="ncc-col ncc-side" data-keep-scroll="cuts">
+        ${a && j ? `${placeCard()}${makeCard()}${isSign(j) ? signCard() : `${sectionCard()}${inlayCard()}`}${planHints(true)}` : ''}
+      </div>`;
+  }
+
+  // Inlay | Sign: what the drawing (or the text) is made into
+  function makeCard() {
+    const sign = isSign(S.job);
+    return `<div class="ncc-card"><div class="ncc-seg" role="group" aria-label="Make">
+        <button type="button" class="${sign ? '' : 'sel'}" data-make="inlay">Inlay</button><button type="button" class="${sign ? 'sel' : ''}" data-make="sign">Sign</button></div>
+      <div class="ncc-row-sub">${sign ? 'One board: V-carved as deep as each place\u2019s width allows, single-line letters and open lines engraved, Outline letters followed along their edge.' : 'Two boards: a pocket and its plug (mirrored), glued in and surfaced flush.'}</div></div>`;
+  }
+
+  // Text's Place card (QuickLaser's): which point is X0 Y0, the offsets from it, the spacing and the angle
+  function placeCard() {
+    const z = S.job.zero, t = S.text;
+    const dot = (o) => `<button type="button" data-zero="${o}" aria-pressed="${z.xy === o}" title="X0 Y0 at the ${esc(zeroName(o))} of the stock" aria-label="${esc(zeroName(o))}"></button>`;
+    const off = (k, label, title) => `<div class="ncc-field"><label for="ncc-off-${k}">${label} (${S.units})</label><input id="ncc-off-${k}" class="ncc-input ncc-mono" type="text" data-unit="length" autocomplete="off" spellcheck="false" data-zero-off="${k}" value="${fmt(+z[k] || 0)}" title="${title}"></div>`;
+    const opt = (k, label, attrs, title) => `<div class="ncc-field"><label for="ncc-txt-${k}">${label}</label><input id="ncc-txt-${k}" class="ncc-input ncc-mono" type="number" ${attrs} data-txt-opt="${k}" value="${t[k]}" title="${title}"></div>`;
+    return `<div class="ncc-card">
+        <div class="ncc-label">Place</div>
+        <div class="ncc-txt-place">
+          <div><div class="ncc-txt-origin-label">X0 Y0 is at</div><div class="ncc-txt-origin">${N.ZERO_POINTS.map(dot).join('')}</div></div>
+          <div class="ncc-fields two" style="flex: 1">${off('dx', 'Offset X', 'Moves the text right of the point picked.')}${off('dy', 'Offset Y', 'Moves the text back from the point picked.')}</div>
+        </div>
+        <div class="ncc-fields">${opt('lineSpacing', 'Line Spacing', 'min="0.5" max="4" step="0.1"', '1 is normal. Larger puts more room between lines.')}${opt('letterSpacing', 'Letter Spacing (%)', 'min="-30" max="200" step="5"', 'Extra room between letters, as a percentage of their height.')}${opt('angle', 'Angle (\u00b0)', 'step="1"', 'Turns the whole text, counter-clockwise.')}</div>
+        <div class="ncc-row-sub">X0 Y0 is a point of the stock: the text and ${L(S.job.inlay.margin)} round it.</div>
+      </div>`;
+  }
+
+  // A sign's settings: its board, how deep the V-carve and the lines go, the V-bit
+  function signCard() {
+    const i = S.job.inlay, g = i.sign, p = S.plan?.inlay;
+    const field = (key, label, sub, blank = false, placeholder = '') => `<div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">${label}</div><div class="ncc-row-sub">${sub}</div></div><input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="${label} (${S.units})" data-inlay="sign.${key}" ${blank ? 'data-blank-ok' : ''} value="${g[key] > 0 ? fmt(g[key]) : ''}" placeholder="${placeholder}"></div>`;
+    const mats = `<select class="ncc-select" data-inlay-mat="sign" aria-label="Wood for the sign">${Object.entries(N.MATERIALS).map(([k, m]) => `<option value="${k}" ${g.material === k ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>`;
+    const auto = p?.dmax, need = p && p.d < p.dmax - 1e-6 ? ` This one needs only ${L(p.d)}: no place is wider.` : '';
+    const line = S.plan?.ops?.find((o) => o.role === 'line');
+    const v = S.plan?.ops?.find((o) => o.role === 'vbit');
+    return `<div class="ncc-card">
+        <div class="ncc-label">Sign</div>
+        <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Board</div></div>${mats}</div>
+        ${field('thickness', 'Thickness', 'Measure it.')}
+        ${field('maxDepth', 'Max depth', `The deepest the V-carve goes; wider places get a flat floor there, cleared by an end mill. Blank: half the board, or as far as the V-bit reaches${auto ? `: ${L(auto)}` : ''}.${need}`, true, auto ? fmt(auto) : 'auto')}
+        ${field('lineDepth', 'Line depth', `How deep engraved lines and outlines go${line ? `: ${esc(line.tool.name)}, ${L(line.width)} wide` : ''}.`)}
+        <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">V-bit angle</div><div class="ncc-row-sub">${v ? `Using ${esc(v.tool.name)} (${Math.round(v.tool.angle)}\u00b0). A sharper bit carves deeper for the same width.` : 'The nearest in your Tool Library.'}</div></div>
+          <div class="ncc-seg" role="group" aria-label="V-bit angle">${[30, 60, 90].map((x) => `<button type="button" class="${i.angle === x ? 'sel' : ''}" data-inlay-angle="${x}">${x}\u00b0</button>`).join('')}</div></div>
       </div>`;
   }
 
@@ -499,11 +614,15 @@ export function mountApp(root, host, engine) {
     const a = S.a, [w, h] = a.size, pad = Math.max(w, h) * 0.03 + 1;
     const stroke = Math.max(w, h) / 500;
     const path = (pts, closed) => pts.map((p, k) => `${k ? 'L' : 'M'}${p[0].toFixed(3)} ${(h - p[1]).toFixed(3)}`).join('') + (closed ? 'Z' : '');
-    const closed = a.shapes.map((s, i) => (a.loops[i] ? path(s.pts, true) : '')).join('');
+    // (a sign engraves its open lines and follows its Outline shapes; an inlay leaves lines out and inlays every shape)
+    const sign = isSign(S.job), outl = (i) => sign && a.shapes[i].style === 'outline';
+    const closed = a.shapes.map((s, i) => (a.loops[i] && !outl(i) ? path(s.pts, true) : '')).join('');
+    const edges = a.shapes.map((s, i) => (a.loops[i] && outl(i) ? path(s.pts, true) : '')).join('');
     const open = a.shapes.map((s, i) => (a.loops[i] ? '' : path(s.pts, false))).join('');
     return `<svg viewBox="${-pad} ${-pad} ${w + 2 * pad} ${h + 2 * pad}" preserveAspectRatio="xMidYMid meet" style="width: 100%; height: 100%; display: block">
       <path d="${closed}" fill="${OP_COLORS.inlayv}" fill-opacity="0.22" fill-rule="evenodd" stroke="${OP_COLORS.inlayv}" stroke-width="${1.6 * stroke}" vector-effect="non-scaling-stroke"/>
-      ${open ? `<path d="${open}" fill="none" stroke="#8a94a3" stroke-width="${1.4 * stroke}" stroke-dasharray="${4 * stroke} ${3 * stroke}" vector-effect="non-scaling-stroke"/>` : ''}
+      ${edges ? `<path d="${edges}" fill="none" stroke="${OP_COLORS.online}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>` : ''}
+      ${open ? (sign ? `<path d="${open}" fill="none" stroke="${OP_COLORS.online}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>` : `<path d="${open}" fill="none" stroke="#8a94a3" stroke-width="${1.4 * stroke}" stroke-dasharray="${4 * stroke} ${3 * stroke}" vector-effect="non-scaling-stroke"/>`) : ''}
     </svg>`;
   }
 
@@ -608,7 +727,7 @@ export function mountApp(root, host, engine) {
   const sectionCard = (inlay = S.job.inlay) => `<div class="ncc-card ncc-section-card"><div class="ncc-section${S.sectionBig ? ' ncc-section-big' : ''}" data-section title="Click to enlarge"><button type="button" class="ncc-zoom-open" data-act="section-big" aria-label="Enlarge the section drawing" title="See it over the whole window">\u2922</button><div data-section-svg>${renderSection(sectionOf(inlay), sectionK(inlay), L)}</div></div></div>`;
 
   // The Pocket | Plug switch (steps 2, 3 and 4 show one part at a time)
-  const partSwitch = () => `<div class="ncc-seg" role="group" aria-label="Part">${Object.entries(PARTS).map(([k, v]) => `<button type="button" class="${S.job.inlayPart === k ? 'sel' : ''}" data-part="${k}">${v}</button>`).join('')}</div>`;
+  const partSwitch = () => isSign(S.job) ? '<div class="ncc-seg" role="group" aria-label="Part"><button type="button" class="sel" data-part="sign">Sign</button></div>' : `<div class="ncc-seg" role="group" aria-label="Part">${Object.entries(PARTS).map(([k, v]) => `<button type="button" class="${S.job.inlayPart === k ? 'sel' : ''}" data-part="${k}">${v}</button>`).join('')}</div>`;
   function setPart(v) {
     S.job.inlayPart = v; syncMaterial();
     S.result = null; S.simChecks = null; PLAY.playing = false;
@@ -712,10 +831,10 @@ export function mountApp(root, host, engine) {
     // Two even columns: what the stock is on the left, where zero is on the right
     return `
       <div class="ncc-col ncc-half">
-        <div class="ncc-card">${partSwitch()}<div class="ncc-row-sub">${{ pocket: 'The pocket is cut in this board, face up.', plug: 'The plug is cut in this board from its face, mirrored left to right: turn it over to glue it in.', surface: 'After the plugs are glued in: this takes their backing and the surface gap off, flush with the pocket board. Its thickness is the pocket board\u2019s (Z zero on its surface); the wood it cuts is the plug board\u2019s backing, so the wood here is the plug\u2019s.' }[j.inlayPart]}</div></div>
+        <div class="ncc-card">${partSwitch()}<div class="ncc-row-sub">${{ pocket: 'The pocket is cut in this board, face up.', plug: 'The plug is cut in this board from its face, mirrored left to right: turn it over to glue it in.', surface: 'After the plugs are glued in: this takes their backing and the surface gap off, flush with the pocket board. Its thickness is the pocket board\u2019s (Z zero on its surface); the wood it cuts is the plug board\u2019s backing, so the wood here is the plug\u2019s.', sign: 'The sign is carved in this board, face up.' }[j.inlayPart]}</div></div>
         <div class="ncc-card ncc-mat-card"><div class="ncc-label">Material</div><div class="ncc-picks ncc-mats">${mats}</div></div>
         <div class="ncc-card">
-          <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title">Stock</div><div class="ncc-row-sub">${esc(PARTS[j.inlayPart])}: the cut area and ${L(j.inlay.margin)} on every side.</div></div></div>
+          <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title">Stock</div><div class="ncc-row-sub">${esc(PART_NAMES[j.inlayPart])}: the cut area and ${L(j.inlay.margin)} on every side.</div></div></div>
           <div class="ncc-fields">${field('width', `Width X (${S.units})`, st.width)}${field('depth', `Depth Y (${S.units})`, st.depth)}${field('thickness', `Thickness Z (${S.units})`, st.thickness ?? j.stock.thickness)}</div>
         </div>
         ${planHints(false)}
@@ -794,7 +913,7 @@ export function mountApp(root, host, engine) {
     const pair = `<div class="ncc-pair">
           <div class="ncc-card"><div class="ncc-label">Finish</div>
             <div class="ncc-seg" role="group" aria-label="Finish">${Object.entries(N.FINISHES).map(([k, v]) => `<button type="button" class="${S.job.finish === k ? 'sel' : ''}" data-finish="${k}">${v.name}</button>`).join('')}</div>
-            <div class="ncc-row-sub">${{ fast: 'Bigger steps, no finishing pass.', balanced: `Leaves ${L(0.2, S.units === 'in' ? 3 : 1)} on the walls, then a clean finishing pass.`, smooth: 'Lighter steps and a finishing pass, for the best walls.' }[S.job.finish]} The plug\u2019s clearing and cut-out are waste and always cut Fast.</div>
+            <div class="ncc-row-sub">${{ fast: 'Bigger steps, no finishing pass.', balanced: `Leaves ${L(0.2, S.units === 'in' ? 3 : 1)} on the walls, then a clean finishing pass.`, smooth: 'Lighter steps and a finishing pass, for the best walls.' }[S.job.finish]}${isSign(S.job) ? '' : ' The plug\u2019s clearing and cut-out are waste and always cut Fast.'}</div>
             <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Spindle power</div><div class="ncc-row-sub">Its rated power. Each pass is kept to what the spindle has at its speed (less below its top speed), so a big bit cuts shallower.${f?.powerLimited ? ' This one is held back by it.' : ''}</div></div><span style="display: flex; align-items: center; gap: 6px"><input class="ncc-input ncc-mono ncc-depth" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Spindle power (kW)" data-spindle-kw value="${spindleKw()}"><span class="ncc-unit">kW</span></span></div>
             ${f ? `<div class="ncc-mono ncc-row-sub" style="line-height: 1.6">${esc(mainOp.tool.name)}<br>${esc(N.MATERIALS[S.job.material].name)}${f.rpm > 0 ? ` \u00b7 ${f.rpm.toLocaleString()} RPM` : ' \u00b7 no spindle'}<br>${S.units === 'in' ? `${n(f.feed, 1)} in/min` : `${f.feed.toLocaleString()} mm/min`} \u00b7 ${L(f.stepdown, S.units === 'in' ? 3 : 2)} per pass</div>` : ''}
           </div>
@@ -820,7 +939,7 @@ export function mountApp(root, host, engine) {
       const dim = S.focusOp && S.focusOp !== o.id;
       if (o.kind === 'chamfer') return o.show.map((v) => ({ loops: v.loops, z: v.z + 0.05, color: OP_COLORS.chamfer, opacity: dim ? 0.2 : 1, top: v.z }));
       const loops = o.region || o.loops || (o.lines || []).map((l) => l.pts) || [];
-      return { loops, z: o.kind === 'cutout' ? o.zTop + 0.05 : Math.max(o.zBottom, 0) + 0.05, color: OP_COLORS[o.kind], dashed: o.kind === 'cutout', open: o.kind === 'inlaycentre', opacity: dim ? 0.2 : 1, top: o.zTop };
+      return { loops, z: o.kind === 'cutout' ? o.zTop + 0.05 : Math.max(o.zBottom, 0) + 0.05, color: OP_COLORS[o.kind], dashed: o.kind === 'cutout', open: o.kind === 'inlaycentre' || (o.kind === 'online' && o.lines.some((l) => !l.closed)), opacity: dim ? 0.2 : 1, top: o.zTop };
     });
     viewer.keepCamera = shownPart === S.part?.positions;
     viewer.showPart(S.part, overlays);
@@ -845,7 +964,7 @@ export function mountApp(root, host, engine) {
   // The bits an op can take: every one of its kind in the Tool Library, in the magazine or not (one not in it is
   // loaded by hand). Surface is a pocket op but faces a flat, so it takes surfacing bits too.
   function toolChoices(o) {
-    const kinds = o.kind === 'drill' ? ['drill'] : o.kind === 'face' || o.role === 'surface' ? ['surfacing', 'flat'] : o.kind === 'finish3d' ? ['ball', 'flat'] : o.kind === 'chamfer' || o.kind === 'vcarve' || o.role === 'vbit' ? ['vbit', 'chamfer'] : o.kind === 'thread' ? ['threadmill'] : ['online', 'cutout', 'inside'].includes(o.kind) ? ['flat', 'pen', 'drag knife'] : ['flat'];
+    const kinds = o.role === 'line' ? ['vbit', 'chamfer', 'flat', 'pen', 'drag knife'] : o.kind === 'drill' ? ['drill'] : o.kind === 'face' || o.role === 'surface' ? ['surfacing', 'flat'] : o.kind === 'finish3d' ? ['ball', 'flat'] : o.kind === 'chamfer' || o.kind === 'vcarve' || o.role === 'vbit' ? ['vbit', 'chamfer'] : o.kind === 'thread' ? ['threadmill'] : ['online', 'cutout', 'inside'].includes(o.kind) ? ['flat', 'pen', 'drag knife'] : ['flat'];
     const list = S.tools.filter((t) => kinds.includes(t.kind) && !(t.kind === 'flat' && (t.diameter < 0.5 || /laser|pin\b/i.test(t.name))) && (o.angle == null || Math.abs(t.angle / 2 - o.angle) <= 1.5)).sort((a, b) => b.diameter - a.diameter);
     return list.some((t) => t.id === o.tool.id) ? list : [o.tool, ...list];
   }
@@ -878,12 +997,12 @@ export function mountApp(root, host, engine) {
         <div class="ncc-card">
           <div class="ncc-mono ncc-row-sub" style="margin: 0">${esc(programName())}${r ? ` · ${(r.gcode.split('\n').length - 1).toLocaleString()} lines` : ''}</div>
           <div class="ncc-row" title="Also save each program you load to File Manager › inlays"><div class="ncc-row-text"><div class="ncc-row-title">Save to File Manager</div><div class="ncc-row-sub">${S.saveToFm ? 'Load into ncSender also saves it in inlays.' : 'Off: only loaded.'}</div></div><button class="ncc-toggle" type="button" role="switch" aria-checked="${!!S.saveToFm}" aria-label="Save to File Manager" data-toggle="savefm"></button></div>
-          <button class="ncc-btn muted" type="button" data-act="save-both" ${S.result ? '' : 'disabled'}>Save all three programs to File Manager</button>
+          <button class="ncc-btn muted" type="button" data-act="save-both" ${S.result ? '' : 'disabled'}>${isSign(S.job) ? 'Save it to File Manager' : 'Save all three programs to File Manager'}</button>
         </div>
       </div>`;
   }
 
-  const programName = (part = S.job.inlayPart) => `${(S.fileName || 'drawing').replace(/\.(dxf|svg|pdf|ai)$/i, '')} - ${part}.nc`;
+  const programName = (part = S.job.inlayPart) => `${(S.fileName || 'drawing').replace(/\.(dxf|svg|pdf|ai|text)$/i, '')} - ${part}.nc`;
 
   function checks() {
     const c = S.simChecks;
@@ -1281,6 +1400,9 @@ export function mountApp(root, host, engine) {
     if (d.inlayDepthby) { S.job.inlay.depthBy = d.inlayDepthby; return changed(); }
     if (d.inlayAngle) { S.job.inlay.angle = +d.inlayAngle; delete S.job.toolOverride.vbit; return changed(); } // a new angle asked for: the bit picked before no longer stands
     if (d.act === 'save-both') return saveBoth(t);
+    if (d.act === 'text-new') return openText();
+    if (d.act === 'text-close') { ++textSeq; S.source = 'file'; S.text = null; S.a = null; S.raw = null; S.plan = null; S.part = null; S.result = null; S.fileName = ''; S.bytes = null; S.partKey = null; S.error = ''; S.step = 1; S.maxStep = 1; return render(); }
+    if (d.make) { const v = d.make === 'sign' ? 'sign' : 'pocket'; return (v === 'sign') === isSign(S.job) ? undefined : setPart(v); }
     if (d.act === 'show-bad') return showBad();
     if (d.act === 'vbit-auto') { delete S.job.toolOverride.vbit; return changed(); }
     if (d.zero) { S.job.zero.xy = d.zero; return changed(); }
@@ -1386,6 +1508,21 @@ export function mountApp(root, host, engine) {
       return changed();
     }
     if ((t.dataset.inlay === 'maxDepth' || t.dataset.inlay === 'pad' || t.dataset.inlay === 'standing') && !t.value.trim()) { S.job.inlay[t.dataset.inlay] = null; return changed(); } // blank: the plan's own
+    if (t.dataset.inlay === 'sign.maxDepth' && !t.value.trim()) { S.job.inlay.sign.maxDepth = null; return changed(); }
+    // Text: the offsets from X0 Y0 (any sign), and the spacing and angle (the letters are set out again)
+    if (t.dataset.zeroOff) {
+      const v = textToMm(t.value, imperial());
+      if (v == null || !Number.isFinite(v)) return render();
+      S.job.zero[t.dataset.zeroOff] = v;
+      return changed();
+    }
+    if (t.dataset.txtOpt) {
+      const v = parseFloat(t.value.replace(',', '.'));
+      if (!Number.isFinite(v) || !S.text) return render();
+      const k = t.dataset.txtOpt;
+      S.text[k] = k === 'lineSpacing' ? Math.max(0.5, Math.min(4, v)) : k === 'letterSpacing' ? Math.max(-30, Math.min(200, v)) : v;
+      return buildText();
+    }
     if (t.dataset.inlay) {
       const v = textToMm(t.value, imperial()), [k1, k2] = t.dataset.inlay.split('.');
       if (v != null && Number.isFinite(v) && v >= (k1 === 'gap' || k1 === 'extra' || k1 === 'pad' ? 0 : 0.01)) { if (k2) S.job.inlay[k1][k2] = v; else S.job.inlay[k1] = v; }
@@ -1516,7 +1653,8 @@ export function mountApp(root, host, engine) {
   async function saveBoth(btn) {
     btn.disabled = true;
     try {
-      for (const part of ['pocket', 'plug', 'surface']) {
+      const sign = isSign(S.job);
+      for (const part of sign ? ['sign'] : ['pocket', 'plug', 'surface']) {
         const r = part === S.job.inlayPart && S.result ? S.result : await engine('plan', {
           tools: S.tools, job: { ...S.job, units: S.units, inlayPart: part }, limits: S.limits, paths: true,
           gcodeOptions: { name: `${S.fileName} - ${part}`, numbering: S.numbering, safeZHeightMm: S.safeZ, safeZCommand: S.safeZCommand },
@@ -1531,7 +1669,7 @@ export function mountApp(root, host, engine) {
         const saved = await api.post('/api/gcode-files/file/save', { path, content: r.gcode });
         if (!saved.ok) throw new Error(`save failed (${saved.status})`);
       }
-      flash('Saved all three programs to File Manager › inlays.');
+      flash(sign ? 'Saved the sign\u2019s program to File Manager › inlays.' : 'Saved all three programs to File Manager › inlays.');
     } catch (e) {
       flash(`Couldn’t save: ${e.message || e}`);
     }

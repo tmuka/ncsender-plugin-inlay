@@ -205,6 +205,8 @@ export function zeroPoint(stock, zero) {
   if (words.includes('right')) x = stock.maxX;
   if (words.includes('front')) y = stock.minY;
   if (words.includes('back')) y = stock.maxY;
+  // Offset X / Y (Text's Place card): the drawing moved that far from the point, so the zero the other way
+  x -= +zero.dx || 0; y -= +zero.dy || 0;
   return { x, y, z: zero.z === 'bed' ? stock.bottom : stock.top };
 }
 

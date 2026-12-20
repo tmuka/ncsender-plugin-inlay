@@ -317,6 +317,53 @@
   .ncc-ck.bad { background: color-mix(in srgb, var(--color-danger, #e74c3c) 18%, transparent); color: var(--color-danger, #e74c3c); }
   .ncc-ck.info { background: color-mix(in srgb, var(--ncc-info) 18%, transparent); color: var(--ncc-info); }
   .ncc-toast { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); padding: 10px 16px; border-radius: 10px; background: var(--color-text-primary); color: var(--color-surface); font-size: 13px; font-weight: 600; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+  /* Text: QuickLaser's editor (stmoha), in inlays' cards. ncSender styles every button in a plugin's dialog, so
+     each button here says what it looks like, with !important. */
+  .ncc-txt-card { min-height: 0; }
+  .ncc-txt { --ncc-txt-line: color-mix(in srgb, var(--color-text-primary) 16%, transparent); display: flex; flex-direction: column; gap: 8px; }
+  .ncc-txt-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .ncc-txt-group { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--ncc-txt-line); border-radius: 9px; background: var(--color-surface); }
+  .ncc-txt button.ncc-txt-tool { display: inline-flex !important; align-items: center; justify-content: center; min-width: 40px !important; height: 38px !important; margin: 0 !important; padding: 0 12px !important; line-height: 1; border: 0 !important; border-radius: 7px !important; background: transparent !important; color: var(--color-text-primary) !important; font: inherit !important; font-weight: 500 !important; cursor: pointer; }
+  .ncc-txt button.ncc-txt-tool:hover { background: color-mix(in srgb, var(--color-text-primary) 10%, transparent) !important; }
+  .ncc-txt button.ncc-txt-tool[aria-pressed="true"] { background: var(--color-accent) !important; color: #fff !important; }
+  .ncc-txt button.ncc-txt-tool:disabled { opacity: 0.35; cursor: default; background: transparent !important; }
+  .ncc-txt button.ncc-txt-tool.ncc-txt-wide { height: 42px !important; border: 1px solid var(--ncc-txt-line) !important; background: var(--color-surface) !important; white-space: nowrap; }
+  .ncc-txt-tool svg { width: 18px; height: 18px; display: block; fill: none; }
+  .ncc-txt-fontbox { position: relative; flex: 1 1 220px; min-width: 0; }
+  .ncc-txt-fontbox input.ncc-txt-font { width: 100%; box-sizing: border-box; color: transparent !important; caret-color: transparent; cursor: pointer; text-align: left; }
+  .ncc-txt-fontbox input.ncc-txt-font::selection { background: transparent; }
+  .ncc-txt-fontbox::after { content: ""; position: absolute; right: 14px; top: 16px; width: 6px; height: 6px; border: solid var(--color-text-secondary); border-width: 0 2px 2px 0; transform: rotate(45deg); pointer-events: none; }
+  .ncc-txt-font-shown { position: absolute; left: 12px; right: 34px; top: 0; bottom: 0; display: flex; align-items: center; overflow: hidden; white-space: nowrap; pointer-events: none; color: var(--color-text-primary); }
+  .ncc-txt-font-menu { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0; max-height: 360px; overflow-y: auto; padding: 4px 0; background: var(--color-surface); border: 1px solid var(--ncc-txt-line); border-radius: 10px; box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5); }
+  .ncc-txt-font-menu[hidden] { display: none; }
+  .ncc-txt-font-group { padding: 8px 12px 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-text-secondary); }
+  .ncc-txt-font-item { display: flex; align-items: center; min-height: 38px; padding: 2px 12px; cursor: pointer; color: var(--color-text-primary); }
+  .ncc-txt-font-item:hover, .ncc-txt-font-item.on { background: color-mix(in srgb, var(--color-accent) 22%, transparent); }
+  .ncc-txt-font-item[aria-selected="true"] { box-shadow: inset 3px 0 0 var(--color-accent); }
+  .ncc-txt-sample { display: block; height: 26px; flex: 0 0 auto; }
+  .ncc-txt-sample .f { fill: currentColor; stroke: none; }
+  .ncc-txt-sample .s { fill: none; stroke: currentColor; stroke-width: 1.3px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .ncc-txt-size { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-text-secondary); }
+  .ncc-txt-size span { white-space: nowrap; }
+  .ncc-txt-size input { width: 90px; text-align: center; }
+  .ncc-txt-editor.ql-container { height: auto; }
+  .ncc-txt-editor { min-height: 86px; border: 1px solid var(--ncc-txt-line) !important; border-radius: 8px; background: var(--color-surface); color: var(--color-text-primary); }
+  .ncc-txt-editor .ql-editor { min-height: 84px; max-height: 200px; overflow-y: auto; font-family: "qlt-roboto", sans-serif; font-size: 24px; line-height: 1.35; font-synthesis: style; }
+  .ncc-txt-editor .ql-editor p { margin: 0 !important; line-height: 1.35 !important; }
+  /* ncSender turns text selection off page-wide; keep it on in here */
+  .ncc-txt-editor .ql-editor, .ncc-txt-editor .ql-editor * { -webkit-user-select: text; user-select: text; }
+  .ncc-txt-editor .ql-editor.ql-blank::before { color: var(--color-text-secondary); font-style: normal; }
+  .ncc-txt-editor .ql-editor [data-look="outline"] { -webkit-text-stroke: 1px currentColor; -webkit-text-fill-color: transparent; }
+  .ncc-txt p.ncc-txt-hint { margin: 0 !important; font-size: 12px; line-height: 1.4 !important; color: var(--color-text-secondary); }
+  .ncc-txt p.ncc-txt-hint.bad { color: var(--color-danger); font-weight: 600; }
+  .ncc-txt-empty { margin: auto; color: var(--color-text-secondary); font-size: 14px; text-align: center; padding: 20px; }
+  .ncc-txt-place { display: flex; gap: 14px; align-items: flex-end; }
+  .ncc-txt-origin-label { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); text-align: center; margin-bottom: 6px; white-space: nowrap; }
+  .ncc-txt-origin { display: grid; grid-template-columns: repeat(3, 28px); gap: 6px; justify-content: center; }
+  .ncc-txt-origin button { width: 28px !important; height: 28px !important; min-width: 0 !important; margin: 0 !important; padding: 0 !important; border-radius: 50% !important; cursor: pointer; border: 2px solid color-mix(in srgb, var(--color-text-primary) 35%, transparent) !important; background: var(--color-surface) !important; }
+  .ncc-txt-origin button[aria-pressed="true"] { background: var(--color-accent) !important; border-color: #fff !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 45%, transparent); }
+  .ncc-txt-card .ncc-drawing { min-height: 200px; }
+  @container (max-width: 820px) { .ncc-body > .ncc-txt-card { flex: 0 0 auto; } .ncc-body > .ncc-txt-card .ncc-drawing { min-height: 320px; } }
 </style>
 
 <div class="ncc-wrapper" id="ncc-root">
@@ -326,7 +373,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-beta.1-mxva0y3b';
+  var BUILD = '0.1.0-beta.1-mxvz7ufj';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.tmuka.ncinlay/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncc-root');

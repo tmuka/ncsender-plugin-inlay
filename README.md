@@ -10,15 +10,32 @@ V-bit inlays inside ncSender: one drawing, two programs.
 - Each part has its own wood, thickness, stock and zero. Both use the same V-bit so the walls match.
 - Opens DXF, SVG, PDF and Illustrator drawings (shapes to inlay: letters, a logo). Tools come from your Tool
   Library; speeds and feeds from the material.
+- **Type text** instead of opening a drawing: the editor from QuickLaser's Text tab (a font per selection, Letter
+  Height, bold, italic, underline, alignment, your own .ttf/.otf/.woff fonts kept in the browser). The letters are the
+  drawing, so they inlay as any drawing does.
+- **Make: Inlay | Sign.** A sign is one board: V-carved by width (no plug), single-line letters and a drawing's open
+  lines engraved, and letters set to Outline followed just inside their edge.
 - Narrow places: as deep as each place's width lets the V-bit go (a V-carve), so thin strokes and sharp corners
   stay crisp; the V-bit clears what the end mill can't reach.
 - Speeds and feeds from [ncsender-feeds](https://github.com/tmuka/ncsender-feeds), with passes held to what your
   spindle can turn (Spindle power, 2.2 kW unless you change it).
 - Draws the pocket and the plug in section as you change the settings: depth, glue gap, surface gap, lip, V angle, and the cut-out.
 - Previews each cut on a model of its stock and checks for collisions. **Load into ncSender** loads the part you are
-  looking at; **Save both programs to File Manager** saves the pair.
+  looking at; **Save all three programs to File Manager** saves the set (a sign: its one program).
 
 **Beta.** Tested in the dev harness and on one machine; cut your first inlay in scrap. The geometry and the plan are
 in [docs/PLAN.md](docs/PLAN.md), with what it does not do yet (straight-bit inlays, plugs as separate pieces for
 AutoFit). Started from
-[ncCut2D](https://github.com/tmuka/ncsender-plugin-nccut2d) (itself from ncCAM and ncLaser, GPL-3.0).
+[ncCut2D](https://github.com/tmuka/ncsender-plugin-nccut2d) (itself from ncCAM and ncLaser, GPL-3.0). Text is planned in
+[docs/text.md](docs/text.md).
+
+## Credits
+
+- Text's fonts, layout and editor are from [QuickLaser](https://github.com/stmoha/ncsender-plugin-quicklaser)'s Text
+  tab, by stmoha, based on QuickCut by ncSender (used under its GPL-3.0 license).
+- Fonts in `fonts/`, each with its license file: SIL Open Font License (Roboto, Open Sans, Lato, Oswald, Bebas Neue,
+  Merriweather, Playfair Display, Roboto Mono, Dancing Script, Pacifico, Allerta Stencil, Stardos Stencil, and Evil Mad
+  Scientist's EMS Readability and EMS Tech), MIT (Hershey Serif and Script, from hersheytext).
+- Libraries: [Quill](https://quilljs.com) (BSD-3-Clause) and [opentype.js](https://opentype.js.org) (MIT), loaded
+  only when Text is opened, with clipper-lib (Boost), delaunator (ISC), pdf.js (Apache-2.0) and three.js (MIT). Their
+  licenses are in `lib/`.

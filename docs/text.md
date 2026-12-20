@@ -1,4 +1,9 @@
-# Text: a plan (not started)
+# Text: a plan
+
+**Status (2026-12-20):** built on branch `feat/text`: sections 1 to 3 (the editor, text as the drawing, Pocket / Plug /
+Surface on text, and Sign with V-Carve, Engrave and Outline), checked in the harness and by `tests/text.test.js`.
+Not yet: Thicken for single-line letters in an inlay, the Sign section drawing, reading a text back from a program's
+header, Outline's On the line choice (Outline is always just inside the edge), Help.
 
 **Text** in inlays: type words, pick a font and a size, and the letters become the drawing. From there they are
 inlaid (Pocket, Plug, Surface, as any drawing), V-carved as a sign, engraved along single-line strokes, or outlined.
