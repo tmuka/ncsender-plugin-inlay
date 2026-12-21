@@ -534,6 +534,7 @@ export function mountApp(root, host, engine) {
           <div style="display: flex; gap: 8px; align-items: center">
           ${recentList().length ? `<select class="ncc-select ncc-recent-pick" data-recent aria-label="Recent drawings" ${S.loading ? 'disabled' : ''}><option value="">Recent drawings…</option>${recentList().map((r) => `<option value="${esc(r.key)}">${esc(r.name)} · ${when(r.savedAt)}</option>`).join('')}</select>` : ''}
           <label class="ncc-btn muted" style="white-space: nowrap">Open another file<input type="file" accept="${ACCEPT}" data-file hidden></label>
+          <button type="button" class="ncc-btn muted" data-act="text-new" style="white-space: nowrap" title="Type words and pick their fonts: they become the drawing">Type text</button>
           </div>
         </div>
         <div class="ncc-drawing" data-drawing>${a ? drawingSvg() : busyBox(S.loading || 'Reading…', 'position: static; flex: 1')}</div>
@@ -568,7 +569,7 @@ export function mountApp(root, host, engine) {
     const sign = isSign(S.job);
     return `<div class="ncc-card"><div class="ncc-seg" role="group" aria-label="Make">
         <button type="button" class="${sign ? '' : 'sel'}" data-make="inlay">Inlay</button><button type="button" class="${sign ? 'sel' : ''}" data-make="sign">Sign</button></div>
-      <div class="ncc-row-sub">${sign ? 'One board: V-carved as deep as each place\u2019s width allows, single-line letters and open lines engraved, Outline letters followed along their edge.' : 'Two boards: a pocket and its plug (mirrored), glued in and surfaced flush.'}</div></div>`;
+      <div class="ncc-row-sub">${sign ? 'One board: V-carved as deep as each place\u2019s width allows, single-line letters and open lines engraved, Outline letters followed along their edge.' : 'Two boards: a pocket and its plug (mirrored), glued in and surfaced flush.'}${S.source === 'text' ? '' : ` To carve or inlay words, <button type="button" class="ncc-link" data-act="text-new">type text</button>: the letters become the drawing.`}</div></div>`;
   }
 
   // Text's Place card (QuickLaser's): which point is X0 Y0, the offsets from it, the spacing and the angle
