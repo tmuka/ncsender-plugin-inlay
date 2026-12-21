@@ -54,6 +54,7 @@ export function textShapes(paragraphs, getFont, opts = {}) {
 // The words of a delta, for a name ("Text: Hello world"), printable ASCII
 export function textName(ops, most = 30) {
   const words = (ops || []).map((o) => (typeof o.insert === 'string' ? o.insert : '')).join('').replace(/\s+/g, ' ').trim();
-  const plain = words.normalize('NFKD').replace(/[^\x20-\x7e]/g, '').replace(/[!?~()]/g, '').replace(/ +/g, ' ').trim();
+  // (it names the programs and their files: no path separators, reserved characters or dots to climb out with)
+  const plain = words.normalize('NFKD').replace(/[^\x20-\x7e]/g, '').replace(/[!?~()]/g, '').replace(/[\\/:*"<>|]/g, ' ').replace(/\.{2,}/g, '.').replace(/ +/g, ' ').replace(/^[ .]+|[ .]+$/g, '');
   return plain.length > most ? `${plain.slice(0, most - 1).trim()}…` : plain;
 }

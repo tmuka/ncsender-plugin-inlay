@@ -724,7 +724,8 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
   if (sign) ops.push(...lineOps());
   function lineOps() {
     const strokes = a.shapes.filter((s, i) => !a.loops[i] && s.pts.length > 1);
-    const edges = C.cleanLoops(C.union(a.loops.filter((l, i) => l && a.shapes[i].style === 'outline')), TINY);
+    // (even-odd, as the drawing nests: analyze2d turns every loop anticlockwise, so a nonzero union fills counters)
+    const edges = C.cleanLoops(C.unionEvenOdd(a.loops.filter((l, i) => l && a.shapes[i].style === 'outline')), TINY);
     if (!strokes.length && !edges.length) return [];
     const id = job.toolOverride?.line;
     const tool = (id != null ? tools.find((t) => t.id === id) : null) || vbit || dp.vbits[0]

@@ -276,11 +276,21 @@ export class TextEditor {
     return textShapes(text, this.getFont, opts);
   }
   // A redraw of the dialog moves this element: the caret goes back where it was
+  // (Letter Height or the font box too: a height half typed would otherwise lose its change, an open menu its blur)
   keepFocus() {
-    const q = this.quill;
-    return q && q.hasFocus() ? q.getSelection() : null;
+    const q = this.quill, a = document.activeElement;
+    if (q && q.hasFocus()) return { range: q.getSelection() };
+    if (!a || a === this.el || !this.el.contains(a)) return null;
+    return { field: a, start: a.selectionStart, end: a.selectionEnd };
   }
-  restoreFocus(range) { if (range && this.quill) { this.quill.focus(); this.quill.setSelection(range, 'silent'); } }
+  restoreFocus(k) {
+    if (!k) return;
+    if (k.range && this.quill) { this.quill.focus(); this.quill.setSelection(k.range, 'silent'); return; }
+    if (k.field?.isConnected) {
+      k.field.focus({ preventScroll: true });
+      try { if (k.start != null) k.field.setSelectionRange(k.start, k.end); } catch { /* (not a text field) */ }
+    }
+  }
 
   // As in a word processor: the selected words, or with only a cursor, what is typed next. Alignment goes to the
   // lines of either.

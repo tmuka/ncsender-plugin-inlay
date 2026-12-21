@@ -189,6 +189,7 @@ export function mountApp(root, host, engine) {
     if (!DRAWING.test(name)) { S.error = /\.(step|stp|stl|3mf)$/i.test(name) ? 'That’s a 3D part: open it in ncCAM. inlays reads drawings: DXF, SVG, PDF or AI.' : 'Open a DXF, SVG, PDF or AI drawing.'; render(); return; }
     S.fromRecent = !file; // a drawing kept in this browser, not read from the file just now
     S.source = 'file'; S.text = null; S.textKey = null;
+    ++planSeq; S.planning = false; S.bytes = null; S.partKey = null; // (a plan still running for the last drawing or text is dropped, and saves nothing under its key)
     S.fileName = name; S.loading = `Reading ${name}…`; S.error = ''; S.plan = null; S.result = null; S.a = null; S.part = null; S.sel = new Set();
     S.step = 1; S.maxStep = 1;
     render();
@@ -282,7 +283,7 @@ export function mountApp(root, host, engine) {
   // ---------- Text ----------
   // A new text, or one kept in this browser (kept: its record and key)
   async function openText(kept = null) {
-    ++loadSeq; // (a drawing still being read is dropped)
+    ++loadSeq; ++planSeq; S.planning = false; // (a drawing still being read, or a plan still running, is dropped)
     S.source = 'text'; S.error = ''; S.fromRecent = false; S.loading = '';
     S.text = { ...TEXT_DEFAULTS, ...kept?.text };
     S.textKey = kept?.key || `text:${Date.now().toString(36)}`;
@@ -308,7 +309,7 @@ export function mountApp(root, host, engine) {
     S.info = { units: 'mm', notes: r.missing.length ? `No font here has ${r.missing.join(' ')}: left out.` : '' };
     S.bytes = new TextEncoder().encode(JSON.stringify(t)).buffer; S.partKey = S.textKey;
     S.result = null; S.simChecks = null;
-    if (!r.shapes.length) { S.a = null; S.raw = null; S.plan = null; S.part = null; render(); return; }
+    if (!r.shapes.length) { ++planSeq; S.a = null; S.raw = null; S.plan = null; S.part = null; S.planning = false; render(); return; } // (a plan still running is dropped)
     S.raw = r.shapes; S.scale = 1; S.orient = { turn: 0, fx: false, fy: false };
     await sized(S.job);
     remember();
@@ -425,7 +426,7 @@ export function mountApp(root, host, engine) {
   };
   function render() {
     if (!root.isConnected) return;
-    const caret = textEd.keepFocus(); // (the editor is moved below: its caret goes back)
+    const caret = textEd.keepFocus(); // (the editor is moved below: its caret, or the field in it, gets the focus back)
     const scrolled = root.querySelector('[data-keep-scroll]');
     const keepTop = scrolled ? scrolled.scrollTop : 0;
     // The page itself scrolls on a tall dialog (steps 1 and 2 in portrait):
@@ -557,7 +558,8 @@ export function mountApp(root, host, engine) {
           <div style="display: flex; gap: 8px; align-items: center">${pick}<button type="button" class="ncc-btn muted" data-act="text-close" style="white-space: nowrap">Open a drawing</button></div>
         </div>
         <div data-text-editor></div>
-        <div class="ncc-drawing" data-drawing>${a ? drawingSvg() : `<div class="ncc-txt-empty">${S.error ? esc(S.error) : 'The letters show here as they will be cut.'}</div>`}</div>
+        <div class="ncc-drawing" data-drawing>${a ? drawingSvg() : `<div class="ncc-txt-empty">${S.error ? esc(S.error) : S.info?.notes ? esc(S.info.notes) : 'The letters show here as they will be cut.'}</div>`}</div>
+        ${a && S.info?.notes ? `<div class="ncc-hint bad">${ICONS.warn}<span>${esc(S.info.notes)}</span></div>` : ''}
       </div>
       <div class="ncc-col ncc-side" data-keep-scroll="cuts">
         ${a && j ? `${placeCard()}${makeCard()}${isSign(j) ? signCard() : `${sectionCard()}${inlayCard()}`}${planHints(true)}` : ''}
@@ -585,7 +587,7 @@ export function mountApp(root, host, engine) {
           <div class="ncc-fields two" style="flex: 1">${off('dx', 'Offset X', 'Moves the text right of the point picked.')}${off('dy', 'Offset Y', 'Moves the text back from the point picked.')}</div>
         </div>
         <div class="ncc-fields">${opt('lineSpacing', 'Line Spacing', 'min="0.5" max="4" step="0.1"', '1 is normal. Larger puts more room between lines.')}${opt('letterSpacing', 'Letter Spacing (%)', 'min="-30" max="200" step="5"', 'Extra room between letters, as a percentage of their height.')}${opt('angle', 'Angle (\u00b0)', 'step="1"', 'Turns the whole text, counter-clockwise.')}</div>
-        <div class="ncc-row-sub">X0 Y0 is a point of the stock: the text and ${L(S.job.inlay.margin)} round it.</div>
+        <div class="ncc-row-sub">X0 Y0 is that point of the stock (the text and ${L(S.job.inlay.margin)} round it)${+z.dx || +z.dy ? `, with the text moved ${L(+z.dx || 0)} in X and ${L(+z.dy || 0)} in Y from it` : ''}.</div>
       </div>`;
   }
 
@@ -842,7 +844,7 @@ export function mountApp(root, host, engine) {
       </div>
       <div class="ncc-col ncc-half">
         <div class="ncc-card ncc-zero-card"><div class="ncc-label">Where is zero?</div>${zeroPicker(st)}
-          <div style="font-size: 14px">X Y zero: <strong>${esc(zeroName(j.zero.xy))}</strong> of the stock</div>
+          <div style="font-size: 14px">X Y zero: <strong>${esc(zeroName(j.zero.xy))}</strong> of the stock${zeroShift()}</div>
           ${j.inlayPart === 'surface'
             ? '<div style="font-size: 14px">Z zero: <strong>the pocket board\u2019s surface</strong>, not the top of the plugs. The cut comes down to it.</div>'
             : `<div class="ncc-seg" role="group" aria-label="Z zero">
@@ -855,6 +857,8 @@ export function mountApp(root, host, engine) {
 
   const toggleRow = (key, title, sub, on) => `<div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title">${esc(title)}</div><div class="ncc-row-sub">${esc(sub)}</div></div><button class="ncc-toggle" type="button" role="switch" aria-checked="${on}" aria-label="${esc(title)}" data-toggle="${key}"></button></div>`;
 
+  // Text's Offset X / Y, said where zero is (the work is moved that far from the point picked)
+  const zeroShift = () => { const z = S.job.zero; return +z.dx || +z.dy ? `, the work moved ${L(+z.dx || 0)} in X and ${L(+z.dy || 0)} in Y from it` : ''; };
   function zeroName(xy) {
     return { 'back-left': 'back left corner', 'back-center': 'back edge, middle', 'back-right': 'back right corner', 'left-center': 'left edge, middle', center: 'center', 'right-center': 'right edge, middle', 'front-left': 'front left corner', 'front-center': 'front edge, middle', 'front-right': 'front right corner' }[xy];
   }
@@ -990,7 +994,7 @@ export function mountApp(root, host, engine) {
         </div>
         ${p ? `<div class="ncc-card"><div class="ncc-label">Stock and zero</div>
           <div class="ncc-row-sub" style="margin: 0">Stock <span class="ncc-mono">${L(p.stock.width)} \u00d7 ${L(p.stock.depth)} \u00d7 ${L(p.stock.thickness)}</span> (X \u00d7 Y \u00d7 Z)</div>
-          <div class="ncc-row-sub" style="margin: 4px 0 0">X Y zero: ${esc(zeroName(S.job.zero.xy))} of the stock</div>
+          <div class="ncc-row-sub" style="margin: 4px 0 0">X Y zero: ${esc(zeroName(S.job.zero.xy))} of the stock${zeroShift()}</div>
           <div class="ncc-row-sub" style="margin: 4px 0 0">Z zero: ${S.job.inlayPart === 'surface' ? 'on the pocket board\u2019s surface' : S.job.zero.z === 'bed' ? 'on the bed' : 'on top of the stock'}</div>
         </div>` : ''}
         <div class="ncc-card ncc-fill"><div class="ncc-label">Checked</div>${checks()}</div>
@@ -1402,7 +1406,7 @@ export function mountApp(root, host, engine) {
     if (d.inlayAngle) { S.job.inlay.angle = +d.inlayAngle; delete S.job.toolOverride.vbit; return changed(); } // a new angle asked for: the bit picked before no longer stands
     if (d.act === 'save-both') return saveBoth(t);
     if (d.act === 'text-new') return openText();
-    if (d.act === 'text-close') { ++textSeq; S.source = 'file'; S.text = null; S.a = null; S.raw = null; S.plan = null; S.part = null; S.result = null; S.fileName = ''; S.bytes = null; S.partKey = null; S.error = ''; S.step = 1; S.maxStep = 1; return render(); }
+    if (d.act === 'text-close') { ++textSeq; ++planSeq; S.planning = false; S.source = 'file'; S.text = null; S.a = null; S.raw = null; S.plan = null; S.part = null; S.result = null; S.fileName = ''; S.bytes = null; S.partKey = null; S.error = ''; S.step = 1; S.maxStep = 1; return render(); }
     if (d.make) { const v = d.make === 'sign' ? 'sign' : 'pocket'; return (v === 'sign') === isSign(S.job) ? undefined : setPart(v); }
     if (d.act === 'show-bad') return showBad();
     if (d.act === 'vbit-auto') { delete S.job.toolOverride.vbit; return changed(); }

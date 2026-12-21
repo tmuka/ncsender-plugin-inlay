@@ -42,6 +42,9 @@ test('text: characters no font has are listed, not dropped silently; the name is
   const r = shapesOf('A\u{1F600}B', { qlfont: 'line-tech' });
   assert.deepEqual(r.missing, ['\u{1F600}']);
   assert.equal(textName([{ insert: 'Caf\u00e9 \u{1F600} 12! ok?\n' }]), 'Cafe 12 ok');
+  // (it names files: no folders, nothing to climb out with)
+  assert.equal(textName([{ insert: '1/2 OFF\n' }]), '1 2 OFF');
+  assert.equal(textName([{ insert: '../x: y\n' }]), 'x y');
 });
 
 test('text: turned 90 degrees, the text\'s box turns with it', () => {
@@ -149,7 +152,7 @@ test('sign: Outline letters are followed just inside their edge; V-Carve ones be
   // The outlined letters are not carved: only their groove. No cut outside any letter.
   const sim = N.simulate(p, 0.05);
   const letters = N.clip.union(a.loops.filter(Boolean)), out = N.clip.offset(letters, 0.06);
-  const outlined = N.clip.union(a.loops.filter((l, i) => l && a.shapes[i].style === 'outline'));
+  const outlined = N.clip.unionEvenOdd(a.loops.filter((l, i) => l && a.shapes[i].style === 'outline'));
   const groove = N.clip.offset(outlined, -0.5 * p.inlay.k * 2 - 0.1);
   let outside = 0, insideDeep = 0;
   for (let y = 0; y <= a.size[1]; y += 0.2) for (let x = 0; x <= a.size[0]; x += 0.2) {
@@ -167,4 +170,12 @@ test('sign: a dropped drawing\'s closed shapes are V-carved and its open lines e
   const p = N.planInlay(a, tools, job(a), 'sign');
   assert.ok(p.ops.some((o) => o.role === 'vbit') && p.ops.some((o) => o.id.startsWith('engrave@')));
   assert.equal(p.warnings.filter((w) => w.kind === 'open').length, 0);
+});
+
+test('sign: an Outline letter\'s counters are followed too (the inside of an O)', () => {
+  const r = textShapes(T.paragraphsFromDelta([{ insert: 'O', attributes: { qlsize: '30', qlstyle: 'outline' } }, { insert: '\n' }]), getFont);
+  const a = N.analyze2d(r.shapes);
+  assert.equal(a.loops.filter(Boolean).length, 2);
+  const o = N.planInlay(a, tools, job(a, { sign: { lineDepth: 0.5 } }), 'sign').ops.find((x) => x.id.startsWith('outline@'));
+  assert.equal(o.lines.length, 2, 'the outer edge and the counter');
 });
