@@ -12,7 +12,24 @@ const num = (v) => {
 // A comment ends at the first ')' and can't nest. ASCII only: older
 // controllers reject other characters.
 const ASCII = { '\u00d7': 'x', '\u00b7': '-', '\u00d8': 'D', '\u00b0': ' deg', '\u2019': "'", '\u2026': '...' };
-const comment = (text) => `(${String(text).replace(/\(/g, '[').replace(/\)/g, ']').replace(/[^\x20-\x7e]/g, (c) => ASCII[c] ?? '')})`;
+// A comment: printable ASCII, no brackets inside brackets, no ! ? ~ (realtime commands to Grbl, even in a
+// comment), and lines of 79 characters at most (Grbl's buffer): a longer one goes on as many lines as it needs
+const COMMENT_MAX = 79;
+const comment = (text) => {
+  const plain = String(text).replace(/[^\x20-\x7e]/g, (c) => ASCII[c] ?? '').replace(/[!?~]/g, '').replace(/\(/g, '[').replace(/\)/g, ']');
+  const out = [];
+  let line = '';
+  for (const word of plain.split(' ')) {
+    for (let w = word; w.length;) {
+      const room = COMMENT_MAX - 2 - (line ? line.length + 1 : 0);
+      if (w.length <= room) { line = line ? `${line} ${w}` : w; w = ''; }
+      else if (line) { out.push(line); line = ''; }
+      else { out.push(w.slice(0, COMMENT_MAX - 2)); w = w.slice(COMMENT_MAX - 2); }
+    }
+  }
+  if (line || !out.length) out.push(line);
+  return out.map((l) => `(${l})`).join('\n');
+};
 
 const ZERO_NAMES = {
   'back-left': 'back left corner', 'back-center': 'back edge, middle', 'back-right': 'back right corner',
@@ -32,10 +49,14 @@ export function gcode(p, opts = {}) {
   const lines = [
     comment(`inlays: ${name}`),
     comment(`Stock ${num(s.width)} x ${num(s.depth)} x ${num(s.thickness)} mm, ${(MATERIALS[p.job.material] || {}).name || p.job.material}, ${(FINISHES[p.job.finish] || {}).name || p.job.finish}`),
-    comment(`Zero: X Y at the ${ZERO_NAMES[p.job.zero.xy] || p.job.zero.xy}, Z on ${p.job.zero.z === 'bed' ? 'the bed' : p.job.zero.z === 'surface' ? "the pocket board's surface (not the top of the plugs)" : 'top of the stock'}`),
+    comment(`Zero: X Y at the ${ZERO_NAMES[p.job.zero.xy] || p.job.zero.xy}${+p.job.zero.dx || +p.job.zero.dy ? ` less the offset X ${num(+p.job.zero.dx || 0)} Y ${num(+p.job.zero.dy || 0)} mm` : ''}, Z on ${p.job.zero.z === 'bed' ? 'the bed' : p.job.zero.z === 'surface' ? "the pocket board's surface (not the top of the plugs)" : 'top of the stock'}`),
   ];
   // An inlay's pocket and plug fit only when cut from the same settings: they're written in each program
-  if (p.inlay && p.job.inlay) {
+  if (p.inlay && p.job.inlay && p.inlay.part === 'sign') {
+    const v = p.ops.find((o) => o.role === 'vbit')?.tool, ln = p.ops.find((o) => o.role === 'line');
+    if (v) lines.push(comment(`Sign: V-carved ${num(p.inlay.d)} mm deep at most (by width), ${v.name} (${num(v.angle)} deg)`));
+    if (ln) lines.push(comment(`Sign: lines ${num(ln.zTop - ln.zBottom)} mm deep, ${ln.tool.name}`));
+  } else if (p.inlay && p.job.inlay) {
     const v = p.ops.find((o) => o.role === 'vbit')?.tool, i = p.job.inlay;
     lines.push(comment(`Inlay: pocket ${num(p.inlay.d)} mm deep${p.inlay.byWidth ? ' at most (by width)' : ''}${v ? `, ${v.name} (${num(v.angle)} deg)` : ''}, glue gap ${num(i.gap)} mm, surface gap ${num(i.extra)} mm`));
   }

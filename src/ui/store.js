@@ -33,7 +33,8 @@ export const remove = (key) => run('readwrite', (s) => s.delete(key)).catch(() =
 export const RECENT_MAX = 10;
 // Only the drawings inlays opens are listed (the old shared database also
 // held ncCAM's parts)
-export const mine = (r) => /\.(dxf|svg|pdf|ai)$/i.test(r?.name || '');
+// (and typed texts, named <words>.text)
+export const mine = (r) => /\.(dxf|svg|pdf|ai|text)$/i.test(r?.name || '');
 const all = async () => { const l = await load('recent'); return Array.isArray(l) ? l : []; };
 // Name, size and a hash of the bytes: two binary STLs with the same name and
 // triangle count are the same size

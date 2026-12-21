@@ -22,6 +22,14 @@ const pdf = 'node_modules/pdfjs-dist';
 copyFileSync(`${pdf}/build/pdf.min.mjs`, 'lib/pdf.min.mjs');
 copyFileSync(`${pdf}/build/pdf.worker.min.mjs`, 'lib/pdf.worker.min.mjs');
 copyFileSync(`${pdf}/LICENSE`, 'lib/LICENSE-pdfjs.txt');
+// Text: Quill (the editor) and opentype.js (fonts), loaded only when Text is opened; the same builds QuickLaser
+// ships. The fonts themselves are in fonts/, each with its license.
+copyFileSync('node_modules/quill/dist/quill.js', 'lib/quill.js');
+copyFileSync('node_modules/quill/dist/quill.js.LICENSE.txt', 'lib/quill.js.LICENSE.txt');
+copyFileSync('node_modules/quill/dist/quill.core.css', 'lib/quill.core.css');
+copyFileSync('node_modules/quill/LICENSE', 'lib/LICENSE-quill.txt');
+copyFileSync('node_modules/opentype.js/dist/opentype.min.js', 'lib/opentype.min.js');
+copyFileSync('node_modules/opentype.js/LICENSE', 'lib/LICENSE-opentype.txt');
 
 // config.html loads lib/ncinlay.js again only when the build changes
 const html = readFileSync('config.html', 'utf8').replace(/var BUILD = '[^']*';/, `var BUILD = '${tag}';`);

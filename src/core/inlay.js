@@ -37,6 +37,10 @@ export const INLAY_DEFAULTS = {
   angle: 60,       // the V angle preferred (the bit nearest it is used)
   pocket: { thickness: 19, material: 'hardwood' }, // a 3/4" board
   plug: { thickness: 15, material: 'hardwood' },   // 0.6", the guide's
+  // A sign: the drawing V-carved in one board (no plug), its open lines engraved and Outline shapes followed.
+  // maxDepth: blank, as deep as each place's width lets the V-bit go, to half the board or the bit's reach.
+  // lineDepth: how deep the engraved and outlined lines go.
+  sign: { thickness: 19, material: 'hardwood', maxDepth: null, lineDepth: 1 },
 };
 
 const TINY = 0.01; // mm²
@@ -56,6 +60,7 @@ export function inlayOf(job) {
     ...INLAY_DEFAULTS, ...i,
     pocket: { ...INLAY_DEFAULTS.pocket, ...i.pocket },
     plug: { ...INLAY_DEFAULTS.plug, ...i.plug },
+    sign: { ...INLAY_DEFAULTS.sign, ...i.sign },
   };
 }
 
@@ -67,6 +72,12 @@ export function inlayRegion(a, mirror = false) {
   const c = regionCache.get(a) || {};
   regionCache.set(a, c);
   return (c[mirror] ||= inlayRegionOf(a, mirror));
+}
+// A sign's V-carved area: the closed shapes, but not those to follow as an outline (text set to Outline)
+const signCache = new WeakMap();
+export function signRegion(a) {
+  if (!signCache.has(a)) signCache.set(a, C.cleanLoops(C.unionEvenOdd(a.loops.filter((l, i) => l && a.shapes[i].style !== 'outline')), TINY));
+  return signCache.get(a);
 }
 function inlayRegionOf(a, mirror) {
   const W = a.size[0];
@@ -407,6 +418,7 @@ function footprintLip(a, tools, job, limits) {
 // faster (the tip planPart gives), planned again at that width. plan.inlay.pad: the lip used.
 export function planInlay(a, tools, job, part, limits = {}) {
   if (part === 'surface') return planSurface(a, tools, job, limits);
+  if (part === 'sign') return planPart(a, tools, job, 'sign', limits, 0, false);
   const asked = inlayOf(job).pad;
   if (asked != null && asked !== '' && Number.isFinite(+asked)) return planPart(a, tools, job, part, limits, +asked, false);
   const first = planPart(a, tools, job, part, limits, PAD, true);
@@ -438,7 +450,11 @@ export function planInlay(a, tools, job, part, limits = {}) {
 
 // force: an end mill to clear with (as if picked), for weighing a wider lip
 function planPart(a, tools, job, part, limits, pad, auto, force = null) {
+  const sign = part === 'sign', pk = part !== 'plug'; // (pk: cut as the pocket is: a sign's V-carve is one)
   const inlay = { ...inlayOf(job), pad };
+  // A sign: always by width, to its own max (blank: half its board); no plug, so the glue gap only spaces the
+  // V-bit's rings in a floor (as a pocket's)
+  if (sign) Object.assign(inlay, { depthBy: 'width', maxDepth: inlay.sign.maxDepth > 0 ? inlay.sign.maxDepth : inlay.sign.thickness / 2, gap: INLAY_DEFAULTS.gap, pocket: inlay.sign });
   const mine = inlay[part];
   const material = materialKey(mine.material);
   const L = (v) => len(v, job.units);
@@ -448,14 +464,17 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
   const finish = job.finish || 'balanced';
   const pJob = { ...job, material, finish, zero: job.zero || { xy: 'front-left', z: 'top' }, inlay: { ...inlay, part } };
 
-  const S = inlayRegion(a, part === 'plug');
+  const S = sign ? signRegion(a) : inlayRegion(a, part === 'plug');
   const dp = depthPlan(S, inlay, tools, job.toolOverride?.vbit);
   const { tool: vbit, vbits, need, reaches, k, width: byWidth } = dp;
   const open = a.shapes.length - a.loops.filter(Boolean).length;
-  if (open) warnings.push({ kind: 'open', text: `${open} open line${open > 1 ? 's' : ''} in the drawing: an inlay needs closed shapes, so they are left out.` });
+  const textLines = a.shapes.some((s) => s.style === 'stroke');
+  if (open && !sign) warnings.push({ kind: 'open', text: textLines ? 'Single-line letters can\u2019t be inlaid (they have no inside): pick an outline font for them, or make a Sign, which engraves them.' : `${open} open line${open > 1 ? 's' : ''} in the drawing: an inlay needs closed shapes, so they are left out.` });
+  // (a sign's lines and outlines need no V-carve: its V-bit is asked for only when there is something to carve)
+  const vNeeded = !sign || S.length > 0;
   if (vbit && !reaches) warnings.push({ kind: 'notool', text: `${vbit.name} can't make a ${L(need)} deep wall (its cone is ${L(vbit.diameter / 2)} wide at most and its flutes ${vbit.fluteLength ? L(vbit.fluteLength) : 'unknown'} long). Pick another V-bit, or a shallower depth.` });
-  if (!vbit) warnings.push({ kind: 'notool', text: vbits.length ? `No V-bit in your Tool Library reaches ${L(need)} deep and is wide enough for it.` : 'An inlay needs a V-bit in your Tool Library.' });
-  if (!S.length) warnings.push({ kind: 'empty', text: 'The drawing has no closed shapes to inlay.' });
+  if (!vbit && vNeeded) warnings.push({ kind: 'notool', text: vbits.length ? `No V-bit in your Tool Library reaches ${L(need)} deep and is wide enough for it.` : sign ? 'A V-carve needs a V-bit in your Tool Library.' : 'An inlay needs a V-bit in your Tool Library.' });
+  if (!S.length && !(sign && a.shapes.length)) warnings.push({ kind: 'empty', text: sign ? 'The drawing has nothing to carve.' : 'The drawing has no closed shapes to inlay.' });
 
   const d = dp.d;
   const vReach = vbit ? reachOf(vbit) : Infinity;
@@ -488,20 +507,21 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
       if (cutTool) ring = Math.max(ring, cutTool.diameter + 0.5);
     }
   }
-  const flatRegion = part === 'pocket' ? g.F : ringOf(ring);
-  const reach = part === 'pocket' ? g.S : C.offset(outerB, ring);
-  const b = reach.length ? bbox(reach) : { minX: 0, minY: 0, maxX: a.size[0], maxY: a.size[1] };
+  const flatRegion = pk ? g.F : ringOf(ring);
+  const reach = pk ? g.S : C.offset(outerB, ring);
+  // (a sign: the whole drawing, its lines and outlines too)
+  const b = reach.length && !sign ? bbox(reach) : { minX: 0, minY: 0, maxX: a.size[0], maxY: a.size[1] };
   const m = inlay.margin;
   const stock = { minX: b.minX - m, minY: b.minY - m, maxX: b.maxX + m, maxY: b.maxY + m, bottom: 0, top: T, thickness: T };
   stock.width = stock.maxX - stock.minX; stock.depth = stock.maxY - stock.minY;
 
-  const depth = part === 'pocket' ? d : dm; // how deep the end mill goes
+  const depth = pk ? d : dm; // how deep the end mill goes
   // (a bad one: Load is held back when a cut goes below the board; the other board is checked too, so it shows in
   // whichever part is on screen, before the pocket is cut for a plug that can't be)
-  if (T <= depth) warnings.push({ kind: 'notool', text: `The ${part}'s board (${L(T)}) is no thicker than its cut (${L(depth)}): use thicker wood or a shallower depth.` });
-  if (S.length && vbit && inlay.gap >= d) warnings.push({ kind: 'notool', text: `The glue gap (${L(inlay.gap)}) must be less than the pocket depth (${L(d)}): the plug would have no wall.` });
+  if (T <= depth && S.length) warnings.push({ kind: 'notool', text: `The ${part}'s board (${L(T)}) is no thicker than its cut (${L(depth)}): use thicker wood or a shallower depth.` });
+  if (sign) { /* one board: no glue gap or plug board to check */ } else if (S.length && vbit && inlay.gap >= d) warnings.push({ kind: 'notool', text: `The glue gap (${L(inlay.gap)}) must be less than the pocket depth (${L(d)}): the plug would have no wall.` });
   const otherT = part === 'pocket' ? inlay.plug.thickness : inlay.pocket.thickness, otherCut = part === 'pocket' ? dm : d;
-  if (S.length && vbit && otherT <= otherCut + (part === 'pocket' ? 1.5 : 0)) warnings.push({ kind: 'notool', text: part === 'pocket'
+  if (sign) { /* (as above) */ } else if (S.length && vbit && otherT <= otherCut + (part === 'pocket' ? 1.5 : 0)) warnings.push({ kind: 'notool', text: part === 'pocket'
     ? `The plug board (${L(otherT)}) is too thin for this depth: the plug's cut is ${L(otherCut)} and needs about 1.5 mm behind it. Use a thicker plug board or a shallower depth before cutting the pocket.`
     : `The pocket board (${L(otherT)}) is no thicker than the pocket (${L(otherCut)}).` });
   else if (part === 'plug' && T > depth && T - depth < 1.5) warnings.push({ kind: 'thin', text: `The plug's stock leaves only ${L(T - depth)} behind the plug: use thicker wood so it holds.` });
@@ -557,17 +577,17 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
     // (slivers thinner than 0.06 mm are the offsets' rounding, not wood left)
     const left = C.cleanLoops(C.difference(flatRegion, reached), 1e-3).filter((l) => C.offset([l], -0.03).length);
     if (!left.length) return [];
-    const step = part === 'pocket' ? Math.max(0.1, Math.min(0.4, 1.8 * (d - g.db) * k)) : 0.25;
+    const step = pk ? Math.max(0.1, Math.min(0.4, 1.8 * (d - g.db) * k)) : 0.25;
     if (!all && C.area(left) / step > 60000) return null;
     const area = C.intersection(C.offset(left, step), flatRegion);
     // (0.05 mm clear of the wall: exactly tangent, a bit's runout would nick it)
-    const bOut = part === 'pocket' ? null : new Outline(g.B); // (bucketed: every ring point asks)
-    const depthAt = part === 'pocket' ? () => d : (x, y) => Math.min(dm, vReach, g.db + Math.max(0, bOut.dist(x, y) - 0.05) / k);
+    const bOut = pk ? null : new Outline(g.B); // (bucketed: every ring point asks)
+    const depthAt = pk ? () => d : (x, y) => Math.min(dm, vReach, g.db + Math.max(0, bOut.dist(x, y) - 0.05) / k);
     const out = [];
     const rest = restLoops(area, step, depthAt);
     if (rest.length) {
       const deepest = maxOf(rest, (p) => p[2]);
-      out.push({ id: `inlayrest@${T - deepest}`, role: 'vbit', kind: 'inlayrest', enabled: true, label: part === 'pocket' ? 'V-bit the narrow places in the floor' : 'V-bit between the letters and in tight corners', tool: vbit, zTop: T, zBottom: T - deepest, loops: rest.map((l) => l.map(([x, y, z]) => [x, y, T - z])), width: Math.min(vbit.diameter, 2 * deepest * k), detail: `${r ? 'where the end mill can\u2019t reach' : 'in rings'} \u00b7 up to ${L(deepest)} deep` });
+      out.push({ id: `inlayrest@${T - deepest}`, role: 'vbit', kind: 'inlayrest', enabled: true, label: pk ? 'V-bit the narrow places in the floor' : 'V-bit between the letters and in tight corners', tool: vbit, zTop: T, zBottom: T - deepest, loops: rest.map((l) => l.map(([x, y, z]) => [x, y, T - z])), width: Math.min(vbit.diameter, 2 * deepest * k), detail: `${r ? 'where the end mill can\u2019t reach' : 'in rings'} \u00b7 up to ${L(deepest)} deep` });
     }
     // Down the middle of what the rings take (its centre lines, where they run out): rings step apart leave a
     // ridge between them under the plug's face, but past the last ring a part's middle can be nearly a step away,
@@ -579,7 +599,7 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
       .filter((p) => p.length > 1);
     if (mids.length) {
       const deepest = maxOf(mids, (q) => q[2]);
-      out.push({ id: `inlaymid@${T - deepest}`, role: 'vbit', kind: 'inlaycentre', enabled: true, levels: [], label: part === 'pocket' ? 'V-bit the middle of what the rings take' : 'V-bit down the middle of the gaps', tool: vbit, zTop: T, zBottom: T - deepest, loops: mids.map((p) => p.map(([x, y, z]) => [x, y, T - z])), width: Math.min(vbit.diameter, 2 * deepest * k), detail: `along the centre lines, so no ridge stands past the last ring \u00b7 up to ${L(deepest)} deep` });
+      out.push({ id: `inlaymid@${T - deepest}`, role: 'vbit', kind: 'inlaycentre', enabled: true, levels: [], label: pk ? 'V-bit the middle of what the rings take' : 'V-bit down the middle of the gaps', tool: vbit, zTop: T, zBottom: T - deepest, loops: mids.map((p) => p.map(([x, y, z]) => [x, y, T - z])), width: Math.min(vbit.diameter, 2 * deepest * k), detail: `along the centre lines, so no ridge stands past the last ring \u00b7 up to ${L(deepest)} deep` });
     }
     for (const op of out) op.feeds = vFeeds(op);
     return out;
@@ -606,7 +626,7 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
         seen.add(t.diameter); cands.push(t);
       }
       const rough = part === 'plug';
-      const timed = [...cands.slice(0, 3), ...(flat.tool && !cands.slice(0, 3).includes(flat.tool) ? [flat.tool] : []), ...(part === 'pocket' ? [null] : [])].map((t) => {
+      const timed = [...cands.slice(0, 3), ...(flat.tool && !cands.slice(0, 3).includes(flat.tool) ? [flat.tool] : []), ...(pk ? [null] : [])].map((t) => {
         const rest = restOps(t ? t.diameter / 2 : 0);
         if (rest === null) return null; // too much for the V-bit's rings
         return { t, s: timeOf([...(t ? [opFor(t, flatRegion, depth, rough, 'c')] : []), ...rest]) };
@@ -623,12 +643,12 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
         // Narrow places the bit can't enter stay uncut (a ridge in the pocket: the plug won't seat); a few corners only bind a little
         const strips = flat.left > 5;
         warnings.push({ kind: 'corners', text: strips
-          ? `${flat.tool.name} can't reach ${Math.round(flat.left)} mm\u00b2 of the ${part === 'pocket' ? 'pocket floor' : 'cleared area'}: places narrower than ${L(flat.tool.diameter)} stay uncut, and the ${part === 'pocket' ? 'plug' : 'pocket'} won't seat there. Use a smaller end mill, or a shallower depth.`
-          : `${flat.tool.name} leaves the tightest corners rounded: the ${part === 'pocket' ? 'plug' : 'pocket'} may bind there. A smaller end mill clears them.` });
+          ? `${flat.tool.name} can't reach ${Math.round(flat.left)} mm\u00b2 of the ${sign ? 'floor' : part === 'pocket' ? 'pocket floor' : 'cleared area'}: places narrower than ${L(flat.tool.diameter)} stay uncut${sign ? '' : `, and the ${part === 'pocket' ? 'plug' : 'pocket'} won't seat there`}. Use a smaller end mill, or a shallower depth.`
+          : `${flat.tool.name} leaves the tightest corners rounded${sign ? '' : `: the ${part === 'pocket' ? 'plug' : 'pocket'} may bind there`}. A smaller end mill clears them.` });
       }
       // The plug's background is all waste (the cut-out and the Surface program take it off): cut it hard, no finishing pass
       const rough = part === 'plug', how = rough ? ' \u00b7 waste: fast, no finishing pass' : '';
-      const name = part === 'pocket' ? 'Clear the pocket floor' : 'Clear around the plug';
+      const name = sign ? 'Clear the floor' : part === 'pocket' ? 'Clear the pocket floor' : 'Clear around the plug';
       // (a clearing bit picked by hand is used alone; a picked cleanup bit is the small one)
       const two = useTwo && !pickedClear ? twoBits(pickedCleanup || flat.tool, flatRegion, depth, rough) : null;
       // No tool changer (auto): offered when one bit change by hand saves 3 minutes or more
@@ -647,12 +667,12 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
     // of the floor (pocket) or of the plug's foot (plug, outside it)
     // The plug's wall is as tall as the pocket's less the gap; the end mill
     // took the background deeper, so below the wall the plug's foot is straight
-    const vDepth = part === 'pocket' ? d : g.db;
-    const loops = part === 'pocket' ? g.F : g.B.map((l) => l.slice().reverse());
+    const vDepth = pk ? d : g.db;
+    const loops = pk ? g.F : g.B.map((l) => l.slice().reverse());
     const width = 2 * vDepth * k;
     // (the pocket's square corners: the tip climbs into each on its last lap; the plug's foot has them sharp already)
-    const corners = part === 'pocket' ? g.corners.map((w) => w.map(([x, y, z]) => [x, y, T - z])) : [];
-    if (loops.length) ops.push({ id: `inlayv@${T - vDepth}`, role: 'vbit', kind: 'inlayv', label: part === 'pocket' ? 'V-bit the pocket walls' : 'V-bit the plug walls', tool: vbit, zTop: T, zBottom: T - vDepth, loops, corners, width, levels: vLevels(vDepth).map((z) => T - z), detail: `${L(vDepth)} deep · ${L(width)} wide at the top · ${Math.round(vbit.angle)}° bit${corners.length ? ` · up into ${corners.length} square corner${corners.length > 1 ? 's' : ''}` : ''}` });
+    const corners = pk ? g.corners.map((w) => w.map(([x, y, z]) => [x, y, T - z])) : [];
+    if (loops.length) ops.push({ id: `inlayv@${T - vDepth}`, role: 'vbit', kind: 'inlayv', label: sign ? 'V-carve the walls' : part === 'pocket' ? 'V-bit the pocket walls' : 'V-bit the plug walls', tool: vbit, zTop: T, zBottom: T - vDepth, loops, corners, width, levels: vLevels(vDepth).map((z) => T - z), detail: `${L(vDepth)} deep · ${L(width)} wide at the top · ${Math.round(vbit.angle)}° bit${corners.length ? ` · up into ${corners.length} square corner${corners.length > 1 ? 's' : ''}` : ''}` });
 
     // 2b. A V-carve's narrow places: the V-bit down their centre lines, as deep as the width there lets its cone
     // go (touching both sides; 0.01 mm short, for the points between). The places the wall pass reaches are left to
@@ -660,7 +680,7 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
     // of it, or a point of a corner climb as much deeper as it is far (with 0.04 mm to spare: the climbs are
     // sampled). (What it cuts as a whole is more than that: a cone can lie in the union of two without either
     // holding it.)
-    if (byWidth && part === 'pocket') {
+    if (byWidth && pk) {
       const done = g.reached.length ? new Outline(g.reached) : null, floor = g.F.length ? new Outline(g.F) : null;
       const climbs = g.corners.flat();
       const keep = done ? (x, y, r) => {
@@ -688,14 +708,48 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
     // still below the plug's face (the glue gap allows g·k either side). Plug: the tip goes as deep as it can
     // without touching the plug's wall (db + its distance from the foot / k, no deeper than the cleared floor),
     // which takes everything outside the foot down to the pocket board's surface or lower.
-    if (vOnly || (!flatTool && byWidth && part === 'pocket' && flatRegion.length)) for (let i = warnings.length - 1; i >= 0; i--) if (warnings[i].kind === 'notool' && /area to clear/.test(warnings[i].text)) warnings.splice(i, 1);
-    if (flatTool || vOnly || (byWidth && part === 'pocket' && flatRegion.length)) {
+    if (vOnly || (!flatTool && byWidth && pk && flatRegion.length)) for (let i = warnings.length - 1; i >= 0; i--) if (warnings[i].kind === 'notool' && /area to clear/.test(warnings[i].text)) warnings.splice(i, 1);
+    if (flatTool || vOnly || (byWidth && pk && flatRegion.length)) {
       const rest = restOps(flatTool ? flatTool.diameter / 2 : 0, true) || [];
       // The V-bit takes what the end mill left: the plug seats there after all
       if (rest.length) for (let i = warnings.length - 1; i >= 0; i--) if (warnings[i].kind === 'corners') warnings.splice(i, 1);
-      if (vOnly && rest.length) rest[0].detail += ` \u00b7 all of the ${part === 'pocket' ? 'floor' : 'cleared area'}: faster than an end mill here`;
+      if (vOnly && rest.length) rest[0].detail += ` \u00b7 all of the ${pk ? 'floor' : 'cleared area'}: faster than an end mill here`;
       ops.push(...rest);
     }
+  }
+
+  // A sign's lines: open lines (single-line letters, a drawing's lines) engraved along them, and shapes set to
+  // Outline followed just inside their edge, so the groove's outer side is the letter's edge. One tool (role
+  // 'line'): the V-bit unless another is picked; a pen or a drag knife works too.
+  if (sign) ops.push(...lineOps());
+  function lineOps() {
+    const strokes = a.shapes.filter((s, i) => !a.loops[i] && s.pts.length > 1);
+    // (even-odd, as the drawing nests: analyze2d turns every loop anticlockwise, so a nonzero union fills counters)
+    const edges = C.cleanLoops(C.unionEvenOdd(a.loops.filter((l, i) => l && a.shapes[i].style === 'outline')), TINY);
+    if (!strokes.length && !edges.length) return [];
+    const id = job.toolOverride?.line;
+    const tool = (id != null ? tools.find((t) => t.id === id) : null) || vbit || dp.vbits[0]
+      || tools.filter((t) => isEndMill(t) && t.diameter <= 3.2).sort((x, y) => y.diameter - x.diameter)[0] || null;
+    if (!tool) { warnings.push({ kind: 'notool', text: 'Engraving and outlining need a V-bit or a small end mill in your Tool Library.' }); return []; }
+    const isV = tool.kind === 'vbit' || tool.kind === 'chamfer', drag = tool.kind === 'pen' || tool.kind === 'drag knife';
+    const want = inlay.sign.lineDepth > 0 ? inlay.sign.lineDepth : 1;
+    const deep = drag ? Math.min(want, 0.5) : isV ? Math.min(want, reachOf(tool)) : want;
+    // The groove's half width at the top: the tip runs this far inside an Outline shape's edge
+    const halfW = isV ? deep * Math.tan(half(tool)) : drag ? 0 : tool.diameter / 2;
+    const width = isV ? 2 * halfW : drag ? 0.3 : tool.diameter;
+    const out = [];
+    const what = `${L(deep)} deep \u00b7 ${isV ? `${L(width)} wide at the top (${Math.round(tool.angle)}\u00b0 bit)` : drag ? tool.kind : `a groove ${L(width)} wide`}`;
+    if (strokes.length) {
+      let run = 0;
+      for (const s of strokes) for (let q = 1; q < s.pts.length; q++) run += Math.hypot(s.pts[q][0] - s.pts[q - 1][0], s.pts[q][1] - s.pts[q - 1][1]);
+      out.push({ id: `engrave@${T - deep}`, role: 'line', kind: 'online', label: textLines ? 'Engrave the single-line letters' : 'Engrave the lines', tool, zTop: T, zBottom: T - deep, width, lines: strokes.map((s) => ({ pts: s.pts, closed: !!s.closed })), detail: `${what} \u00b7 ${Math.round(run)} mm of line` });
+    }
+    if (edges.length) {
+      const inside = halfW > 0 ? C.cleanLoops(C.offset(edges, -halfW), TINY) : edges;
+      if (inside.length < edges.length) warnings.push({ kind: 'thin', text: `Parts of the Outline letters are narrower than the ${isV ? 'V' : 'bit'} (${L(width)}): they are left out. Use a shallower line depth or a finer bit.` });
+      if (inside.length) out.push({ id: `outline@${T - deep}`, role: 'line', kind: 'online', label: 'Outline the letters', tool, zTop: T, zBottom: T - deep, width, lines: inside.map((l) => ({ pts: l, closed: true })), detail: `just inside their edge \u00b7 ${what}` });
+    }
+    return out;
   }
 
   // 3. The plug: cut it out of the board (last: it frees the piece), along its foot: the V-bit's path, where the
@@ -765,7 +819,7 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
     const over = job.toolOverride?.[op.role] ?? job.toolOverride?.[op.id];
     if (over) { const t = tools.find((x) => x.id === over); if (t) op.tool = t; }
     op.enabled = !job.disabled?.[`${part}:${op.id}`]; // (per part: two parts can share an op's id)
-    const vk = op.kind === 'inlayv' || op.kind === 'inlayrest' || op.kind === 'inlaycentre';
+    const vk = op.kind === 'inlayv' || op.kind === 'inlayrest' || op.kind === 'inlaycentre' || (op.role === 'line' && (op.tool.kind === 'vbit' || op.tool.kind === 'chamfer'));
     // (a V-bit's ramp: its point enters easily, and at the wood's 4 degrees a deep wall's ramp ran 90 mm a loop)
     op.feeds = vk ? vFeeds(op) : feeds(op.tool, material, op.rough ? 'fast' : finish, limits);
   }
