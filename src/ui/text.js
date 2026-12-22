@@ -292,14 +292,18 @@ export class TextEditor {
     }
   }
 
-  // As in a word processor: the selected words, or with only a cursor, what is typed next. Alignment goes to the
-  // lines of either.
+  // Nothing selected (only a cursor): all the text, and what is typed next. Words or letters selected: only them.
+  // Alignment goes to whole lines: every line, or the selected ones.
   applyFormat(name, value) {
     const q = this.quill;
     if (!q) return;
     const range = q.getSelection(true);
-    q.format(name, value, 'user');
-    if (name !== 'align' && !range.length && q.getText().trim()) this.hint('This applies to what you type next. To change text that\u2019s there, select it first (Ctrl+A for all).');
+    if (range.length) q.format(name, value, 'user');
+    else {
+      const all = q.getLength();
+      if (name === 'align') q.formatLine(0, all, 'align', value, 'user');
+      else { if (all > 1) q.formatText(0, all, name, value, 'user'); q.format(name, value, 'user'); }
+    }
     this.showFormat(name, value);
     this.onChange();
   }
@@ -310,14 +314,14 @@ export class TextEditor {
     el.classList.toggle('bad', !!bad);
     if (text !== HINT) this.hintTimer = setTimeout(() => this.hint(HINT), 5000);
   }
-  // The toolbar shows what the selection has; blank where it's mixed
+  // The toolbar shows what the selection has, or with nothing selected what all the text has; blank where it's mixed
   showFormat(name, value) {
     const q = this.quill;
     if (!q) return;
     const range = q.getSelection();
-    let format = range ? q.getFormat(range) : this.lastFormat;
+    const whole = q.getLength() > 1 ? q.getFormat(0, q.getLength() - 1) : null;
+    let format = range?.length ? q.getFormat(range) : whole || (range ? q.getFormat(range) : this.lastFormat);
     if (name && !(range && range.length)) format = { ...format, [name]: value };
-    if (!range && q.getLength() > 1 && !name) format = q.getFormat(0, 1);
     this.lastFormat = format;
     const one = (v, fallback) => (Array.isArray(v) ? '' : v || fallback);
     const font = one(format.qlfont, core.DEFAULTS.font);
@@ -400,7 +404,7 @@ export class TextEditor {
   }
 }
 
-const HINT = 'Select words to give them their own font and size (Ctrl+A for all). With only a cursor, a change applies to what you type next.';
+const HINT = 'With nothing selected, a change applies to all the text. Select words or letters to change only them.';
 
 function fontsIn(doc) {
   const ids = {};

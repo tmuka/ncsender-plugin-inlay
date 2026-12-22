@@ -32,6 +32,39 @@ const clock = (sec) => { const s = Math.max(0, Math.round(sec)); return `${Math.
 const svg = (body, size = 18, extra = '') => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${body}</svg>`;
 // Chamfer width: default and range, in mm
 
+// The start screen's pictures: what each choice makes, and where the shapes come from
+const WOOD = { dark: '#4a3020', darkEdge: '#2e1d12', light: '#ead2a0', lightEdge: '#c9a86e', mid: '#c99a6b', midEdge: '#8f6640', groove: '#3a2414' };
+const PIC = {
+  inlay: `<svg class="ncc-pic" viewBox="0 0 240 124" aria-hidden="true">
+    <rect x="8" y="6" width="224" height="68" rx="7" fill="${WOOD.dark}"/>
+    <text x="120" y="56" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="44" font-weight="700" fill="${WOOD.light}" letter-spacing="2">INLAY</text>
+    <rect x="8" y="88" width="224" height="28" rx="3" fill="${WOOD.dark}"/>
+    ${[52, 120, 188].map((x) => `<polygon points="${x - 16},88 ${x + 16},88 ${x + 7},106 ${x - 7},106" fill="${WOOD.light}" stroke="${WOOD.lightEdge}" stroke-width="1"/>`).join('')}
+  </svg>`,
+  sign: `<svg class="ncc-pic" viewBox="0 0 240 124" aria-hidden="true">
+    <rect x="8" y="6" width="224" height="68" rx="7" fill="${WOOD.mid}"/>
+    <text x="120" y="56" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="44" font-weight="700" fill="${WOOD.groove}" stroke="${WOOD.midEdge}" stroke-width="1.2" letter-spacing="2">SIGN</text>
+    <rect x="8" y="88" width="224" height="28" rx="3" fill="${WOOD.mid}"/>
+    ${[52, 120, 188].map((x) => `<polygon points="${x - 14},88 ${x + 14},88 ${x},108" fill="${WOOD.groove}"/>`).join('')}
+  </svg>`,
+  text: `<svg class="ncc-pic" viewBox="0 0 240 124" aria-hidden="true">
+    <rect x="8" y="6" width="224" height="112" rx="10" fill="currentColor" opacity="0.08"/>
+    ${[0, 1, 2, 3].map((i) => `<rect x="${20 + i * 26}" y="16" width="20" height="14" rx="3" fill="currentColor" opacity="0.18"/>`).join('')}
+    <rect x="128" y="16" width="92" height="14" rx="3" fill="currentColor" opacity="0.18"/>
+    <text x="22" y="92" font-family="Georgia, 'Times New Roman', serif" font-size="56" font-style="italic" fill="currentColor">Aa</text>
+    <text x="112" y="92" font-family="Arial, Helvetica, sans-serif" font-size="56" font-weight="700" fill="currentColor" opacity="0.75">Bb</text>
+    <rect x="200" y="50" width="3" height="50" fill="var(--color-accent)"/>
+  </svg>`,
+  drawing: `<svg class="ncc-pic" viewBox="0 0 240 124" aria-hidden="true">
+    <rect x="8" y="6" width="224" height="112" rx="10" fill="currentColor" opacity="0.08"/>
+    <path d="M70 20h62l26 26v62a6 6 0 0 1-6 6H70a6 6 0 0 1-6-6V26a6 6 0 0 1 6-6z" fill="none" stroke="currentColor" stroke-width="3" opacity="0.6"/>
+    <path d="M132 20v26h26" fill="none" stroke="currentColor" stroke-width="3" opacity="0.6"/>
+    <path d="M82 92c10-30 22-30 30-12s20 18 30-14" fill="none" stroke="var(--color-accent)" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="96" cy="58" r="7" fill="none" stroke="var(--color-accent)" stroke-width="3"/>
+    ${['DXF', 'SVG', 'PDF', 'AI'].map((t, i) => `<g transform="translate(172 ${26 + i * 22})"><rect width="44" height="16" rx="4" fill="currentColor" opacity="0.15"/><text x="22" y="12" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="currentColor">${t}</text></g>`).join('')}
+  </svg>`,
+};
+
 const ICONS = {
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
   next: svg('<path d="M9 6l6 6-6 6"/>', 16, 'stroke-width="2.4"'),
@@ -146,6 +179,7 @@ export function mountApp(root, host, engine) {
       }
     } catch { S.stockT = 0; }
     S.saveToFm = !!prefs.saveToFileManager;
+    S.make = prefs.make === 'sign' ? 'sign' : 'inlay';
     S.units = N.units.unitsFrom(settings?.unitsPreference);
     S.numbering = settings?.tool?.numbering === 'toolId' ? 'toolId' : 'slot';
     S.slots = Math.max(0, Number(settings?.tool?.count) || 0);
@@ -254,7 +288,7 @@ export function mountApp(root, host, engine) {
     await engine('load', { shapes });
     const fresh = N.defaultJob(S.a, 6);
     fresh.inlay = N.inlayOf({});
-    fresh.inlayPart = 'pocket';
+    fresh.inlayPart = S.make === 'sign' ? 'sign' : 'pocket'; // (as chosen on the start screen or last time)
     // What was last typed or chosen carries to the next drawing: the tabs and where Z zero is
     if (prefs.tabs) for (const k of ['count', 'height', 'length']) if (prefs.tabs[k] > 0) fresh.tabs[k] = prefs.tabs[k];
     if (prefs.zeroZ === 'top' || prefs.zeroZ === 'bed') fresh.zero.z = prefs.zeroZ;
@@ -436,25 +470,27 @@ export function mountApp(root, host, engine) {
     root.dataset.step = S.step;
     const step = S.step;
     const lede = [
-      isSign(S.job) && S.a ? 'V-carved in one board, as deep as each place\u2019s width lets the V-bit go. Lines are engraved, Outline letters followed.' : S.a ? 'Every closed shape is inlaid: a pocket in one wood and a plug in another. Set how deep, and how snug.' : S.source === 'text' ? 'Type the words, and pick a font and a size for any of them.' : 'Drop a drawing of the shapes to inlay: letters, a logo, a pattern. Or type text.',
+      isSign(S.job) && S.a ? 'V-carved in one board, as deep as each place\u2019s width lets the V-bit go. Lines are engraved, Outline letters followed.' : S.a ? 'Every closed shape is inlaid: a pocket in one wood and a plug in another. Set how deep, and how snug.' : S.source === 'text' ? 'Type the words and pick a font and size: for all the text, or select words or letters for theirs.' : 'Pick an inlay or a sign, then type text or open a drawing (or drop one here).',
       isSign(S.job) ? 'Pick the board\u2019s wood, and where zero is.' : 'Pick the wood for the part you are looking at. The pocket and the plug are cut from different boards.',
       'Tools are picked from your Tool Library. Change any of them, or just continue.',
       'Watch the cut play through. When it looks right, load it.',
     ][step - 1];
-    const title = [isSign(S.job) && S.a ? 'The sign' : S.a ? 'The inlay' : S.source === 'text' ? 'Type your text' : 'Open your drawing', 'What are you cutting it from?', 'Here’s the plan', S.simChecks && !S.simChecks.ok ? 'Check the warnings' : 'Ready to cut'][step - 1];
+    const title = [isSign(S.job) && S.a ? 'The sign' : S.a ? 'The inlay' : S.source === 'text' ? 'Type your text' : 'What are you making?', 'What are you cutting it from?', 'Here’s the plan', S.simChecks && !S.simChecks.ok ? 'Check the warnings' : 'Ready to cut'][step - 1];
+    // One bar across the top: the name, the steps as a breadcrumb (a step reached goes back to it), the
+    // connection and Close. (A left rail took 220 px of every screen for four links.)
     root.innerHTML = `
-      <nav class="ncc-rail" aria-label="Steps">
-        <div class="ncc-rail-head"><div class="ncc-eyebrow">Plugin</div><div class="ncc-rail-title">inlays<span class="ncc-beta">Beta</span></div><div class="ncc-rail-sub">V-bit inlays: a pocket and its plug</div></div>
-        <div class="ncc-steps">${STEPS.map((name, i) => {
-          const n = i + 1, cls = n === step ? 'on' : n < S.maxStep || (n < step) ? 'done' : '';
-          return `<button class="ncc-step ${cls}" type="button" data-go="${n}" ${n <= S.maxStep ? '' : 'disabled'}><span class="ncc-num">${cls === 'done' ? '✓' : n}</span>${esc(name)}</button>`;
-        }).join('')}</div>
-        <button class="ncc-close" type="button" data-act="close">${ICONS.close}Close</button>
-      </nav>
       <section class="ncc-main">
+        <header class="ncc-topbar">
+          <div class="ncc-brand" title="V-bit inlays: a pocket and its plug">inlays<span class="ncc-beta">Beta</span></div>
+          <nav class="ncc-crumbs" aria-label="Steps"><ol>${STEPS.map((name, i) => {
+            const n = i + 1, cls = n === step ? 'on' : n < S.maxStep || (n < step) ? 'done' : '';
+            return `<li><button class="ncc-step ${cls}" type="button" data-go="${n}" ${n <= S.maxStep ? '' : 'disabled'} ${n === step ? 'aria-current="step"' : ''}><span class="ncc-num">${cls === 'done' ? '✓' : n}</span><span class="ncc-step-name">${esc(name)}</span></button></li>`;
+          }).join('')}</ol></nav>
+          <div class="ncc-conn" title="${S.connected ? 'Connected' : 'Not connected'}"><span class="ncc-dot ${S.connected ? 'ok' : ''}"></span><span class="ncc-conn-t">${S.connected ? 'Connected' : 'Not connected'}</span></div>
+          <button class="ncc-close" type="button" data-act="close">${ICONS.close}Close</button>
+        </header>
         <div class="ncc-top">
           <div><h1>${esc(title)}</h1><p class="ncc-lede">${esc(lede)}</p></div>
-          <div class="ncc-conn"><span class="ncc-dot ${S.connected ? 'ok' : ''}"></span>${S.connected ? 'Connected' : 'Not connected'}</div>
         </div>
         <div class="ncc-body ${step === 3 ? 'fixed' : ''}">${[stepDrawing, stepStock, stepOps, stepPreview][step - 1]()}</div>
         <div class="ncc-foot">${footer()}</div>
@@ -510,18 +546,7 @@ export function mountApp(root, host, engine) {
   const ACCEPT = '.dxf,.svg,.pdf,.ai,.DXF,.SVG,.PDF,.AI';
   function stepDrawing() {
     if (S.source === 'text') return stepTyped();
-    if (!S.a && !S.loading) {
-      return `<div class="ncc-drop" data-drop>
-        <div class="ncc-drop-icon">${ICONS.upload}</div>
-        <h2>Drop a DXF, SVG, PDF or AI file here</h2>
-        <p>A drawing to size, from Fusion, Inkscape, Illustrator, LibreCAD or QCAD. Every closed shape is inlaid: a pocket in one board and a plug, mirrored, in another, then a pass to surface it flush.</p>
-        <div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center"><label class="ncc-btn" style="display: inline-flex; align-items: center; gap: 8px">Open file<input type="file" accept="${ACCEPT}" data-file hidden></label><button type="button" class="ncc-btn muted" data-act="text-new" title="Type words and pick their fonts: they are the drawing">Type text</button></div>
-        ${S.error ? `<div class="ncc-hint bad" style="max-width: 520px">${ICONS.warn}<span>${esc(S.error)}</span></div>` : ''}
-        ${recentList().length ? `<div class="ncc-recent"><div class="ncc-recent-h">Recent drawings <span>kept in this browser</span></div>
-          ${recentList().map((r) => `<div class="ncc-recent-row"><button class="ncc-recent-open" type="button" data-recent-open="${esc(r.key)}"><span class="ncc-file-name">${esc(r.name)}</span><span class="ncc-file-sub">${when(r.savedAt)}</span></button><button class="ncc-recent-x" type="button" data-forget="${esc(r.key)}" aria-label="Forget ${esc(r.name)}" title="Forget">${ICONS.close}</button></div>`).join('')}</div>` : ''}
-        ${S.tools.length ? '' : `<div class="ncc-hint" style="max-width: 520px">${ICONS.info}<span>Your Tool Library is empty. Add your end mills in Settings → Tool Library so inlays can pick them.</span></div>`}
-      </div>`;
-    }
+    if (!S.a && !S.loading) return startScreen();
     const a = S.a;
     return `
       <div class="ncc-card ncc-viewcard ncc-grow">
@@ -534,15 +559,39 @@ export function mountApp(root, host, engine) {
           </div>
           <div style="display: flex; gap: 8px; align-items: center">
           ${recentList().length ? `<select class="ncc-select ncc-recent-pick" data-recent aria-label="Recent drawings" ${S.loading ? 'disabled' : ''}><option value="">Recent drawings…</option>${recentList().map((r) => `<option value="${esc(r.key)}">${esc(r.name)} · ${when(r.savedAt)}</option>`).join('')}</select>` : ''}
-          <label class="ncc-btn muted" style="white-space: nowrap">Open another file<input type="file" accept="${ACCEPT}" data-file hidden></label>
-          <button type="button" class="ncc-btn muted" data-act="text-new" style="white-space: nowrap" title="Type words and pick their fonts: they become the drawing">Type text</button>
+          <button type="button" class="ncc-btn muted" data-act="start" style="white-space: nowrap" title="Back to the start: Inlay or Sign, then type text or open a drawing. This one stays under Recent.">New</button>
           </div>
         </div>
         <div class="ncc-drawing" data-drawing>${a ? drawingSvg() : busyBox(S.loading || 'Reading…', 'position: static; flex: 1')}</div>
         <div class="ncc-row-sub" style="margin: 0">${isSign(S.job) ? 'Closed shapes are V-carved, open lines engraved.' : 'Closed shapes are inlaid (a hole inside a shape stays wood). Open lines are left out.'}</div>
       </div>
       <div class="ncc-col ncc-side" data-keep-scroll="cuts">
-        ${a ? `${makeCard()}${isSign(S.job) ? `${sizeCard()}${signCard()}` : `${sectionCard()}${sizeCard()}${inlayCard()}`}${planHints(true)}` : ''}
+        ${a ? `<div class="ncc-side-a">${makeCard()}${isSign(S.job) ? sizeCard() : `${sectionCard()}${sizeCard()}`}</div><div class="ncc-side-b">${isSign(S.job) ? signCard() : inlayCard()}${planHints(true)}</div>` : ''}
+      </div>`;
+  }
+
+  // Nothing open yet: what to make (Inlay or Sign), and where its shapes come from (typed text or a drawing). A
+  // drawing dropped anywhere on the dialog opens too.
+  function startScreen() {
+    const make = S.make === 'sign' ? 'sign' : 'inlay';
+    const choice = (v, title, sub) => `<button type="button" class="ncc-choice" data-make="${v}" aria-pressed="${make === v}">${PIC[v]}<span class="ncc-choice-t">${make === v ? ICONS.check : ''}${title}</span><span class="ncc-choice-s">${sub}</span></button>`;
+    const recent = recentList();
+    return `<div class="ncc-drop ncc-start" data-drop>
+        <div class="ncc-start-groups"><div class="ncc-start-group">
+        <div class="ncc-start-h">1 · Make</div>
+        <div class="ncc-choices" role="group" aria-label="Make">
+          ${choice('inlay', 'Inlay', 'Light letters or shapes set into dark wood. A V-carved pocket in one board, a matching plug (mirrored) in the other: glue it in and surface it flush. Three programs.')}
+          ${choice('sign', 'Sign', 'Letters carved into one board with a V-bit. Filled letters are V-carved, single-line letters and lines engraved. One program.')}
+        </div></div>
+        <div class="ncc-start-group"><div class="ncc-start-h">2 · Start from</div>
+        <div class="ncc-choices">
+          <button type="button" class="ncc-choice" data-act="text-new">${PIC.text}<span class="ncc-choice-t">Type text</span><span class="ncc-choice-s">Type words and pick fonts. With nothing selected a change applies to all the text; select words or letters to change only them.</span></button>
+          <button type="button" class="ncc-choice" data-act="open-file">${PIC.drawing}<span class="ncc-choice-t">Open a drawing</span><span class="ncc-choice-s">A DXF, SVG, PDF or AI file from Fusion, Inkscape, Illustrator, LibreCAD or QCAD, or drop it anywhere here.</span></button><input type="file" accept="${ACCEPT}" data-file hidden>
+        </div></div></div>
+        ${S.error ? `<div class="ncc-hint bad" style="max-width: 760px">${ICONS.warn}<span>${esc(S.error)}</span></div>` : ''}
+        ${recent.length ? `<div class="ncc-recent"><div class="ncc-recent-h">Or pick up where you left off <span>kept in this browser</span></div>
+          ${recent.map((r) => `<div class="ncc-recent-row"><button class="ncc-recent-open" type="button" data-recent-open="${esc(r.key)}"><span class="ncc-file-name">${esc(r.name)}</span><span class="ncc-file-sub">${when(r.savedAt)}</span></button><button class="ncc-recent-x" type="button" data-forget="${esc(r.key)}" aria-label="Forget ${esc(r.name)}" title="Forget">${ICONS.close}</button></div>`).join('')}</div>` : ''}
+        ${S.tools.length ? '' : `<div class="ncc-hint" style="max-width: 760px">${ICONS.info}<span>Your Tool Library is empty. Add your V-bits and end mills in Settings → Tool Library so inlays can pick them.</span></div>`}
       </div>`;
   }
 
@@ -555,23 +604,23 @@ export function mountApp(root, host, engine) {
         <div class="ncc-file">
           <div style="min-width: 0"><div class="ncc-file-name">Text</div>
             <div class="ncc-file-sub ncc-mono">${a ? `${n(a.size[0])} \u00d7 ${L(a.size[1])}` : '&nbsp;'}</div></div>
-          <div style="display: flex; gap: 8px; align-items: center">${pick}<button type="button" class="ncc-btn muted" data-act="text-close" style="white-space: nowrap">Open a drawing</button></div>
+          <div style="display: flex; gap: 8px; align-items: center">${pick}<button type="button" class="ncc-btn muted" data-act="start" style="white-space: nowrap" title="Back to the start: Inlay or Sign, then type text or open a drawing. This text stays under Recent.">New</button></div>
         </div>
         <div data-text-editor></div>
         <div class="ncc-drawing" data-drawing>${a ? drawingSvg() : `<div class="ncc-txt-empty">${S.error ? esc(S.error) : S.info?.notes ? esc(S.info.notes) : 'The letters show here as they will be cut.'}</div>`}</div>
         ${a && S.info?.notes ? `<div class="ncc-hint bad">${ICONS.warn}<span>${esc(S.info.notes)}</span></div>` : ''}
       </div>
       <div class="ncc-col ncc-side" data-keep-scroll="cuts">
-        ${a && j ? `${placeCard()}${makeCard()}${isSign(j) ? signCard() : `${sectionCard()}${inlayCard()}`}${planHints(true)}` : ''}
+        ${a && j ? `<div class="ncc-side-a">${placeCard()}${makeCard()}${isSign(j) ? '' : sectionCard()}</div><div class="ncc-side-b">${isSign(j) ? signCard() : inlayCard()}${planHints(true)}</div>` : makeCard()}
       </div>`;
   }
 
   // Inlay | Sign: what the drawing (or the text) is made into
   function makeCard() {
-    const sign = isSign(S.job);
-    return `<div class="ncc-card"><div class="ncc-seg" role="group" aria-label="Make">
-        <button type="button" class="${sign ? '' : 'sel'}" data-make="inlay">Inlay</button><button type="button" class="${sign ? 'sel' : ''}" data-make="sign">Sign</button></div>
-      <div class="ncc-row-sub">${sign ? 'One board: V-carved as deep as each place\u2019s width allows, single-line letters and open lines engraved, Outline letters followed along their edge.' : 'Two boards: a pocket and its plug (mirrored), glued in and surfaced flush.'}${S.source === 'text' ? '' : ` To carve or inlay words, <button type="button" class="ncc-link" data-act="text-new">type text</button>: the letters become the drawing.`}</div></div>`;
+    const sign = S.job ? isSign(S.job) : S.make === 'sign';
+    const c = (v, t) => { const on = (v === 'sign') === sign; return `<button type="button" class="ncc-choice mini" data-make="${v}" aria-pressed="${on}">${PIC[v]}<span class="ncc-choice-t">${on ? ICONS.check : ''}${t}</span></button>`; };
+    return `<div class="ncc-card"><div class="ncc-label">Make</div><div class="ncc-choices mini" role="group" aria-label="Make">${c('inlay', 'Inlay')}${c('sign', 'Sign')}</div>
+      <div class="ncc-row-sub">${sign ? 'One board: V-carved as deep as each place\u2019s width allows, single-line letters and open lines engraved, Outline letters followed along their edge. One program.' : 'Two boards: a pocket and its plug (mirrored), glued in and surfaced flush. Three programs.'}</div></div>`;
   }
 
   // Text's Place card (QuickLaser's): which point is X0 Y0, the offsets from it, the spacing and the angle
@@ -1407,8 +1456,15 @@ export function mountApp(root, host, engine) {
     if (d.inlayAngle) { S.job.inlay.angle = +d.inlayAngle; delete S.job.toolOverride.vbit; return changed(); } // a new angle asked for: the bit picked before no longer stands
     if (d.act === 'save-both') return saveBoth(t);
     if (d.act === 'text-new') return openText();
-    if (d.act === 'text-close') { ++textSeq; ++planSeq; S.planning = false; S.source = 'file'; S.text = null; S.a = null; S.raw = null; S.plan = null; S.part = null; S.result = null; S.fileName = ''; S.bytes = null; S.partKey = null; S.error = ''; S.step = 1; S.maxStep = 1; return render(); }
-    if (d.make) { const v = d.make === 'sign' ? 'sign' : 'pocket'; return (v === 'sign') === isSign(S.job) ? undefined : setPart(v); }
+    if (d.act === 'open-file') return root.querySelector('[data-file]')?.click();
+    if (d.act === 'start' || d.act === 'text-close') { ++loadSeq; ++textSeq; ++planSeq; S.planning = false; S.loading = ''; S.source = 'file'; S.text = null; S.textKey = null; S.job = null; S.a = null; S.raw = null; S.plan = null; S.part = null; S.result = null; S.simChecks = null; S.fileName = ''; S.bytes = null; S.partKey = null; S.error = ''; S.fromRecent = false; S.sel = new Set(); S.step = 1; S.maxStep = 1; return render(); }
+    // Inlay | Sign: kept for next time; on the start screen (no job yet) only the choice changes
+    if (d.make) {
+      const m = d.make === 'sign' ? 'sign' : 'inlay';
+      if (m !== S.make) { S.make = m; savePrefs({ make: m }); }
+      if (!S.job) return render();
+      return (m === 'sign') === isSign(S.job) ? render() : setPart(m === 'sign' ? 'sign' : 'pocket');
+    }
     if (d.act === 'show-bad') return showBad();
     if (d.act === 'vbit-auto') { delete S.job.toolOverride.vbit; return changed(); }
     if (d.zero) { S.job.zero.xy = d.zero; return changed(); }

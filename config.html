@@ -31,39 +31,41 @@
   .ncc-wrapper button:disabled { cursor: default; opacity: .45; }
   .ncc-mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
 
-  /* Rail */
-  .ncc-rail {
-    width: 220px; flex-shrink: 0; display: flex; flex-direction: column;
-    background: var(--color-surface-muted); border-right: 1px solid var(--color-border);
-    padding: 22px 14px 14px;
-  }
-  .ncc-rail-head { padding: 0 10px 18px; margin-bottom: 12px; border-bottom: 1px solid var(--color-border); }
-  .ncc-eyebrow { font-size: 10px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--color-accent); }
-  .ncc-rail-title { font-size: 1.05rem; font-weight: 600; margin-top: 2px; }
+  /* The bar across the top: name, the steps as a breadcrumb, connection, Close */
+  .ncc-topbar { flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 8px 14px 8px 22px; border-bottom: 1px solid var(--color-border); background: var(--color-surface-muted); }
+  .ncc-brand { font-size: 1.05rem; font-weight: 600; white-space: nowrap; }
   .ncc-beta { margin-left: 4px; font-size: .55em; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--color-accent); vertical-align: super; line-height: 1; }
-  .ncc-rail-sub { font-size: 12px; color: var(--color-text-secondary); margin-top: 4px; }
-  .ncc-steps { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+  .ncc-crumbs { flex: 1; min-width: 0; display: flex; justify-content: center; }
+  .ncc-crumbs ol { display: flex; align-items: center; gap: 2px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+  .ncc-crumbs li { display: flex; align-items: center; min-width: 0; }
+  .ncc-crumbs li + li::before { content: ''; width: 7px; height: 7px; margin: 0 8px 0 4px; flex-shrink: 0; border-top: 1.6px solid var(--color-text-secondary); border-right: 1.6px solid var(--color-text-secondary); transform: rotate(45deg); opacity: .6; }
   .ncc-step {
-    display: flex; align-items: center; gap: 12px; padding: 11px 10px !important; border-radius: 10px !important;
-    background: transparent !important; border: 0 !important; color: var(--color-text-secondary) !important; font-size: .9rem !important; font-weight: 500 !important; text-align: left !important; width: 100% !important;
+    display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px !important; border-radius: 20px !important; min-width: 0;
+    background: transparent !important; border: 0 !important; color: var(--color-text-secondary) !important; font-size: .9rem !important; font-weight: 500 !important; white-space: nowrap;
   }
+  .ncc-step-name { overflow: hidden; text-overflow: ellipsis; }
+  .ncc-step:not(:disabled):not(.on):hover { color: var(--color-text-primary) !important; }
   .ncc-step.on { background: color-mix(in srgb, var(--color-accent) 14%, transparent) !important; color: var(--color-text-primary) !important; }
   .ncc-num {
-    width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     font-size: 12px; font-weight: 700; background: var(--color-surface); color: var(--color-text-secondary);
   }
   .ncc-step.on .ncc-num { background: var(--color-accent) !important; color: #fff !important; }
   .ncc-step.done .ncc-num { background: color-mix(in srgb, var(--color-success, #2ecc71) 18%, transparent) !important; color: var(--color-success, #2ecc71) !important; }
   .ncc-close {
-    display: flex; align-items: center; gap: 10px; padding: 12px 10px !important; border: 0 !important; border-radius: 10px !important; width: 100% !important;
-    background: var(--gradient-accent, var(--color-accent)) !important; color: #fff !important; justify-content: center; font-size: .9rem !important; font-weight: 500 !important;
+    display: flex; align-items: center; gap: 8px; padding: 9px 16px !important; border: 0 !important; border-radius: 10px !important; white-space: nowrap;
+    background: var(--gradient-accent, var(--color-accent)) !important; color: #fff !important; font-size: .9rem !important; font-weight: 600 !important;
   }
+  /* Narrow: the steps keep their numbers, the one open its name too */
+  @container (max-width: 900px) { .ncc-step:not(.on) .ncc-step-name { display: none; } .ncc-step:not(.on) { padding: 6px !important; } .ncc-conn-t { display: none; } }
 
   /* Main */
   .ncc-main { flex: 1; display: flex; flex-direction: column; min-width: 0; container-type: inline-size; }
-  .ncc-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 24px 28px 0; }
-  .ncc-top h1 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -.02em; text-wrap: balance; }
-  .ncc-lede { margin: 6px 0 0; color: var(--color-text-secondary); font-size: 15px; }
+  .ncc-top { flex-shrink: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 14px 28px 0; }
+  .ncc-top h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.02em; text-wrap: balance; }
+  /* The title and its line side by side when they fit, the line under it when not */
+  .ncc-top > div { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 16px; }
+  .ncc-lede { margin: 2px 0 0; color: var(--color-text-secondary); font-size: 15px; }
   .ncc-conn { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--color-text-secondary); background: var(--color-surface-muted); padding: 7px 12px; border-radius: 20px; white-space: nowrap; }
   .ncc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-text-secondary); }
   .ncc-dot.ok { background: var(--color-success, #2ecc71); }
@@ -109,7 +111,7 @@
   .ncc-next .ncc-elapsed { opacity: .8; }
   .ncc-next.busy { opacity: 1 !important; cursor: progress !important; color: #fff !important; background: color-mix(in srgb, var(--color-accent) 70%, #000) !important; }
   .ncc-foot-note { flex: 1; text-align: right; font-size: 13px; color: var(--color-text-secondary); }
-  @container (max-width: 820px) {
+  @media (orientation: portrait), (max-width: 1100px) {
     .ncc-body { flex-direction: column; }
     .ncc-side { width: auto; }
     .ncc-body > .ncc-half { flex: none; }
@@ -119,10 +121,36 @@
     .ncc-body .ncc-zero { min-height: 420px; }
     .ncc-body > .ncc-half .ncc-viewcard { flex: none; height: 560px; min-height: 0 !important; }
     .ncc-viewport { min-height: 380px; }
-    /* Step 1 stacked: the drawing keeps a good height, and the section card scrolls with the page */
-    .ncc-body > .ncc-viewcard:has(> .ncc-drawing) { flex: 0 0 auto; min-height: 460px; }
+    /* Step 1 stacked: the drawing (or the editor) on top at a set height, its settings in two columns under it
+       (as QuickCut), and the section card scrolls with the page */
     .ncc-section-card { position: static; }
+    .ncc-body > .ncc-viewcard:has(> .ncc-drawing) { flex: 0 0 42vh; min-height: 420px; }
+    .ncc-body > .ncc-txt-card { flex: 0 0 auto; }
+    .ncc-body > .ncc-txt-card .ncc-drawing { flex: 0 0 auto; height: 24vh; min-height: 260px; }
+    .ncc-body > .ncc-viewcard:has(> [data-viewer]) { flex: 1 0 50vh; }
   }
+  /* Two columns of cards in the settings column: portrait, and step 1 when the dialog is wide */
+  @media (orientation: portrait) and (min-width: 700px) {
+    .ncc-body > .ncc-side { display: block; columns: 2; column-gap: 14px; }
+  }
+  @container (min-width: 1700px) {
+    [data-step="1"] .ncc-body > .ncc-side { width: 834px; align-self: flex-start; display: block; columns: 2; column-gap: 14px; }
+    [data-step="1"] .ncc-body > .ncc-side .ncc-section-card { position: static; }
+  }
+  .ncc-body > .ncc-side > * { break-inside: avoid; }
+  /* Step 1's settings in two groups: what and where (left), the inlay's or sign's settings (right). One column:
+     just the cards, in that order */
+  .ncc-side-a, .ncc-side-b { display: contents; }
+  @media (orientation: portrait) and (min-width: 700px) {
+    .ncc-body > .ncc-side:has(> .ncc-side-a) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+    .ncc-side > :is(.ncc-side-a, .ncc-side-b) { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+  }
+  @container (min-width: 1700px) {
+    [data-step="1"] .ncc-body > .ncc-side:has(> .ncc-side-a) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+    [data-step="1"] .ncc-side > :is(.ncc-side-a, .ncc-side-b) { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+  }
+  @media (orientation: portrait) and (min-width: 700px) { .ncc-body > .ncc-side > * { margin-bottom: 14px; } }
+  @container (min-width: 1700px) { [data-step="1"] .ncc-body > .ncc-side > * { margin-bottom: 14px; } }
 
   /* Pieces */
   .ncc-card { background: var(--color-surface-muted); border-radius: var(--radius-medium); padding: 18px; display: flex; flex-direction: column; gap: 12px; }
@@ -188,6 +216,24 @@
     background: color-mix(in srgb, var(--color-accent) 5%, var(--color-surface-muted));
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 24px;
   }
+  .ncc-start { justify-content: safe center; gap: 12px; overflow: auto; }
+  .ncc-start-groups { width: 100%; max-width: 1500px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 600px), 1fr)); gap: 12px 28px; justify-items: center; }
+  .ncc-start-group { width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
+  .ncc-start-h { width: 100%; max-width: 760px; text-align: left; font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--color-text-secondary); margin-top: 6px; }
+  .ncc-choices { width: 100%; max-width: 760px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .ncc-choice { display: flex !important; flex-direction: column; align-items: stretch; gap: 6px; padding: 12px !important; border-radius: 14px !important; border: 2px solid var(--color-border) !important; background: var(--color-surface) !important; color: var(--color-text-primary) !important; text-align: left; cursor: pointer; font: inherit; margin: 0 !important; }
+  .ncc-choice:hover { border-color: color-mix(in srgb, var(--color-accent) 60%, var(--color-border)) !important; }
+  .ncc-choice[aria-pressed="true"] { border-color: var(--color-accent) !important; background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface)) !important; }
+  .ncc-choice .ncc-pic { width: 100%; height: auto; display: block; border-radius: 8px; }
+  .ncc-choice-t { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; }
+  .ncc-choice-t svg { width: 18px; height: 18px; padding: 3px; border-radius: 50%; background: var(--color-accent); color: #fff; flex-shrink: 0; }
+  .ncc-choice-s { font-size: 13px; line-height: 1.45; color: var(--color-text-secondary); }
+  .ncc-start .ncc-recent { max-width: 760px; }
+  .ncc-choices.mini { gap: 8px; max-width: 440px; }
+  .ncc-choice.mini { padding: 6px 6px 8px !important; border-radius: 10px !important; gap: 4px; }
+  .ncc-choice.mini .ncc-pic { border-radius: 6px; }
+  .ncc-choice.mini .ncc-choice-t { font-size: 14px; gap: 6px; padding-left: 2px; }
+  .ncc-choice.mini .ncc-choice-t svg { width: 15px; height: 15px; padding: 2px; }
   .ncc-drop.over { border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface-muted)); }
   .ncc-drop-icon { width: 64px; height: 64px; border-radius: 18px; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--color-accent) 16%, transparent); color: var(--color-accent); }
   .ncc-drop h2 { margin: 0; font-size: 20px; font-weight: 600; }
@@ -280,7 +326,7 @@
   .ncc-plan-view { grid-area: view; min-height: 0; }
   .ncc-plan-pair { grid-area: pair; }
   .ncc-plan-pair-in { display: none; }
-  @container (max-width: 820px) {
+  @media (orientation: portrait), (max-width: 1100px) {
     .ncc-plan { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(300px, 1fr) fit-content(55%); grid-template-areas: "view" "list"; }
     .ncc-plan-pair { display: none; }
     .ncc-plan-pair-in { display: block; }
@@ -363,7 +409,7 @@
   .ncc-txt-origin button { width: 28px !important; height: 28px !important; min-width: 0 !important; margin: 0 !important; padding: 0 !important; border-radius: 50% !important; cursor: pointer; border: 2px solid color-mix(in srgb, var(--color-text-primary) 35%, transparent) !important; background: var(--color-surface) !important; }
   .ncc-txt-origin button[aria-pressed="true"] { background: var(--color-accent) !important; border-color: #fff !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 45%, transparent); }
   .ncc-txt-card .ncc-drawing { min-height: 200px; }
-  @container (max-width: 820px) { .ncc-body > .ncc-txt-card { flex: 0 0 auto; } .ncc-body > .ncc-txt-card .ncc-drawing { min-height: 320px; } }
+  @media (orientation: portrait), (max-width: 1100px) { .ncc-body > .ncc-txt-card { flex: 0 0 auto; } .ncc-body > .ncc-txt-card .ncc-drawing { min-height: 320px; } }
 </style>
 
 <div class="ncc-wrapper" id="ncc-root">
@@ -373,7 +419,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-beta.2-mxy67mnq';
+  var BUILD = '0.1.0-beta.2-mxyo33a4';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.tmuka.ncinlay/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncc-root');
