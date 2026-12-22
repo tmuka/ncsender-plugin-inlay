@@ -708,15 +708,16 @@ export function mountApp(root, host, engine) {
     return `<div class="ncc-card"><div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title">V-bit picked: ${esc(t ? t.name : `tool ${id}`)}</div><div class="ncc-row-sub">One V-bit for the pocket, the plug and the surface, so the walls fit. A steeper or wider bit changes how deep and how narrow the walls can be.</div></div><button type="button" class="ncc-btn muted" data-act="vbit-auto">Choose it for me</button></div></div>`;
   }
 
-  // Which V-bit the plan uses: the nearest to the angle asked among those in the Tool Library that reach the depth.
-  // A steeper bit (30 degrees) keeps thin strokes, which a wide one cannot cut at depth.
+  // Which V-bit the plan uses: the nearest to the angle asked (at a fixed depth, among those that reach it; by width
+  // any bit can cut it, as deep as it reaches). A steeper bit (30 degrees) keeps thin strokes, which a wide one cannot
+  // cut at depth.
   const vbitNote = () => {
     const op = S.plan?.ops?.find((o) => o.role === 'vbit');
     if (!op) return 'The nearest in your Tool Library that reaches the depth. Both parts use the same bit.';
     const asked = S.job.inlay.angle;
     if (S.job.toolOverride?.vbit != null) return `Using ${esc(op.tool.name)} (${Math.round(op.tool.angle)}\u00b0), picked in Operations for the pocket, the plug and the surface.`;
     const guess = op.tool.angleGuessed ? ` Its angle isn\u2019t in the Tool Library (taper angle) or its name, so ${Math.round(op.tool.angle)}\u00b0 is a guess: set it there, or both parts are cut for the wrong wall.` : '';
-    return `Using ${esc(op.tool.name)} (${Math.round(op.tool.angle)}\u00b0)${Math.round(op.tool.angle) === asked || op.tool.angleGuessed ? '' : `: no ${asked}\u00b0 bit in your Tool Library reaches the depth`}. Both parts use it.${guess}`;
+    return `Using ${esc(op.tool.name)} (${Math.round(op.tool.angle)}\u00b0)${Math.round(op.tool.angle) === asked || op.tool.angleGuessed ? '' : `: no ${asked}\u00b0 bit in your Tool Library${S.job.inlay.depthBy === 'fixed' ? ' reaches the depth' : ''}`}. Both parts use it.${guess}`;
   };
 
   // The settings as a drawing, redrawn as they change (while typing, before the value is committed)

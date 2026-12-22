@@ -615,6 +615,55 @@ test('inlay by width: all narrow, no end mill, no deeper than the widest place n
   assert.ok(reach.dmax < 12 && Math.abs(reach.dmax - Math.min(reach.tool.diameter / 2 / reach.k, reach.tool.fluteLength || Infinity)) < 1e-9, `${reach.dmax}`);
 });
 
+test('inlay by width: a deep blank max does not rule out the V angle asked when the drawing is narrow (review 8)', () => {
+  // A 60 degree 1/4" reaches 5.5 mm, under the blank max (a third of a 19 mm board, 6.33 mm); a 4 mm strip needs
+  // 3.5 mm of it. Asking 60 used to give the 90 degree 1/2" (it alone reached the max).
+  const lib = N.normalizeTools([
+    { id: 1, toolId: 1, toolNumber: 1, name: '1/4" Flat End Mill', type: 'flat', diameter: 6.35, dimensions: { flute_length: 25 } },
+    { id: 7, toolId: 7, toolNumber: 2, name: '60° V 1/4', type: 'v-bit', diameter: 6.35, dimensions: { taper_angle: 30 } },
+    { id: 8, toolId: 8, toolNumber: 3, name: '90° V 1/2', type: 'v-bit', diameter: 12.7, dimensions: { taper_angle: 45 } },
+  ]);
+  const strip = analyse([lwpoly('A', [[0, 0], [40, 0], [40, 4], [0, 4]], true)]);
+  const square = analyse([lwpoly('A', [[0, 0], [40, 0], [40, 40], [0, 40]], true)]);
+  const vbitOf = (a, angle, part) => N.planInlay(a, lib, jobOf(a, { depthBy: 'width', angle, pocket: { thickness: 19 }, plug: { thickness: 19 } }), part);
+  for (const part of ['pocket', 'plug']) {
+    const p60 = vbitOf(strip, 60, part), p90 = vbitOf(strip, 90, part);
+    assert.equal(p60.ops.find((o) => o.role === 'vbit').tool.angle, 60, part);
+    assert.equal(p90.ops.find((o) => o.role === 'vbit').tool.angle, 90, part);
+    assert.ok(Math.abs(p60.inlay.d - 2 / Math.tan(Math.PI / 6)) < 0.02, `${part} deepest ${p60.inlay.d}`);
+    assert.deepEqual(p60.warnings.filter((w) => /V-bit|V 1\//.test(w.text)), [], part);
+  }
+  // Wide enough to need the whole max, which only the 90 degree reaches: by width the 60 asked still cuts it, as deep
+  // as it reaches (6.35 / 2 / tan 30 = 5.5 mm), and an end mill clears the floor
+  const sq = vbitOf(square, 60, 'pocket');
+  assert.equal(sq.ops.find((o) => o.role === 'vbit').tool.angle, 60);
+  assert.ok(Math.abs(sq.inlay.d - 3.175 / Math.tan(Math.PI / 6)) < 0.01, `${sq.inlay.d}`);
+  assert.ok(sq.ops.some((o) => o.role !== 'vbit' && o.tool?.kind !== 'vbit'), sq.ops.map((o) => o.kind).join());
+  // Fixed depth: the bit must reach it, so the 90 degree
+  const fx = N.planInlay(square, lib, jobOf(square, { depthBy: 'fixed', depth: 6, angle: 60, pocket: { thickness: 19 }, plug: { thickness: 19 } }), 'pocket');
+  assert.equal(fx.ops.find((o) => o.role === 'vbit').tool.angle, 90);
+});
+
+test('inlay by width: the pocket and the mirrored plug get the same V-bit and depth (review of review 8)', () => {
+  // A slanted strip about as wide as the 60 degree 1/4" bit: measured on the mirrored loops, the offsets' rounding
+  // tipped the plug to the other bit
+  const lib = N.normalizeTools([
+    { id: 1, toolId: 1, toolNumber: 1, name: '1/4" Flat End Mill', type: 'flat', diameter: 6.35, dimensions: { flute_length: 25 } },
+    { id: 7, toolId: 7, toolNumber: 2, name: '60° V 1/4', type: 'v-bit', diameter: 6.35, dimensions: { taper_angle: 30 } },
+    { id: 8, toolId: 8, toolNumber: 3, name: '90° V 1/2', type: 'v-bit', diameter: 12.7, dimensions: { taper_angle: 45 } },
+  ]);
+  const c = Math.cos(30.14 * Math.PI / 180), s = Math.sin(30.14 * Math.PI / 180), wd = 6.3476;
+  const P = [[0, 0], [50, 0], [47, wd], [3.3, wd]].map(([x, y]) => [20 + x * c - y * s, 20 + x * s + y * c]);
+  const a = analyse([lwpoly('A', P, true)]);
+  for (const angle of [60, 90]) {
+    const job = jobOf(a, { depthBy: 'width', angle, pocket: { thickness: 19 }, plug: { thickness: 19 } });
+    const pk = N.planInlay(a, lib, job, 'pocket'), pl = N.planInlay(a, lib, job, 'plug');
+    const vb = (p) => p.ops.find((o) => o.role === 'vbit').tool.id;
+    assert.equal(vb(pk), vb(pl), `${angle}`);
+    assert.equal(pk.inlay.d, pl.inlay.d, `${angle}`);
+  }
+});
+
 test('inlay by width: an outline (a 6 mm band) carves much faster than at a fixed depth, with no end mill', () => {
   const a = analyse([lwpoly('A', [[0, 0], [80, 0], [80, 40], [0, 40]], true), lwpoly('A', [[6, 6], [74, 6], [74, 34], [6, 34]], true)]);
   const secs = (job) => N.runTime(N.toolpaths(N.planInlay(a, tools, job, 'pocket')), { maxRapid: 5000 });
