@@ -1,15 +1,14 @@
-Third beta of **inlays**: a clearer start, and more room on screen.
+Fourth beta of **inlays**: a way to start over, whole single-line letters, and the V-bit you already have in.
 
-- **Start screen** with pictures: pick **Inlay** or **Sign** (each says what it makes and how many programs), then
-  **Type text** or **Open a drawing** (or drop one anywhere). Your Inlay or Sign choice is remembered; what you made
-  last stays under Recent. **New** comes back to it.
-- **Text editor:** with nothing selected, a change (font, Letter Height, bold, italic, underline, V-Carve or Outline,
-  alignment) applies to all the text. Select words or letters to change only them.
-- **Steps along the top** instead of a left sidebar, so the drawing and its settings get the whole width. A step
-  you've reached is one click back.
-- **Less scrolling.** On a portrait screen the drawing or editor sits on top and the settings in two columns under
-  it, and the preview's cards sit in two columns so the 3D view is bigger. On a wide screen (1920) the first step's
-  settings sit in two columns beside the drawing. The first step scrolls about half as far.
-- README screenshots.
+- **Start over** in the bar along the top, on every step: back to the start screen to make something new. What you
+  had open stays under Recent. On a narrow dialog the other steps show only their number.
+- **Single-line fonts in the editor:** letters drawn with a stroke twice (EMS Readability's T and Y, $, *, A, E, F,
+  g and more) no longer lose that stroke, and the joints no longer show small notches. Only the editor's picture
+  changed: the toolpaths were always whole.
+- **The V-bit in the spindle comes first.** When ncSender says a V-bit is loaded, a new job uses it for the pocket,
+  the plug and the surface (or the sign), and the angle shows its angle. Pick an angle or **Choose it for me** to
+  let inlays choose; a V-bit picked in Operations stays picked.
+- **Font menu** (from QuickLaser 0.14.0): font names show sooner, and the font box keeps its sample if the menu
+  closed before the fonts loaded.
 
 **Beta:** cut your first inlay or sign in scrap. The spindle power figures are estimates not yet checked by a cut.
