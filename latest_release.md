@@ -1,16 +1,15 @@
-Second beta of **inlays**: type text, make signs, and the V-bit angle you pick is used.
+Third beta of **inlays**: a clearer start, and more room on screen.
 
-- **Type text** instead of opening a drawing: the editor from QuickLaser's Text tab (a font per selection, Letter
-  Height, bold, italic, underline, alignment, your own .ttf/.otf/.woff fonts kept in the browser). The letters are the
-  drawing, so they inlay as any drawing does. Reachable with a drawing open too.
-- **Make: Inlay | Sign.** A sign is one board: V-carved by width (no plug), single-line letters and a drawing's open
-  lines engraved, and letters set to Outline followed just inside their edge. Place the text with a 9-point origin and
-  X/Y offsets.
-- **V-bit angle:** with depth by width, the angle you pick is used even when its bit doesn't reach the full max depth.
-  It carves as deep as it reaches, and an end mill clears the floor. Before, a deep blank max (a third of the board)
-  could quietly switch to another angle.
-- The pocket and the plug always get the same V-bit and the same depth (rounding on the mirrored plug could tip a
-  borderline drawing to another bit).
-- G-code comments are wrapped to 79 characters and keep to plain ASCII.
+- **Start screen** with pictures: pick **Inlay** or **Sign** (each says what it makes and how many programs), then
+  **Type text** or **Open a drawing** (or drop one anywhere). Your Inlay or Sign choice is remembered; what you made
+  last stays under Recent. **New** comes back to it.
+- **Text editor:** with nothing selected, a change (font, Letter Height, bold, italic, underline, V-Carve or Outline,
+  alignment) applies to all the text. Select words or letters to change only them.
+- **Steps along the top** instead of a left sidebar, so the drawing and its settings get the whole width. A step
+  you've reached is one click back.
+- **Less scrolling.** On a portrait screen the drawing or editor sits on top and the settings in two columns under
+  it, and the preview's cards sit in two columns so the 3D view is bigger. On a wide screen (1920) the first step's
+  settings sit in two columns beside the drawing. The first step scrolls about half as far.
+- README screenshots.
 
 **Beta:** cut your first inlay or sign in scrap. The spindle power figures are estimates not yet checked by a cut.
