@@ -2,6 +2,8 @@
 
 V-bit inlays inside ncSender: one drawing, two programs.
 
+![The start screen: make an inlay or a sign, from typed text or a drawing](docs/images/start.png)
+
 - **Pocket** for the dark wood: a flat end mill clears the floor, then a V-bit cuts the sloped wall.
 - **Plug** for the light wood: the drawing mirrored, a V-bit cuts the plug's sloped wall inside a cleared
   floor round it (a lip of backing for a bandsaw or flush trim router), and the plug stands a little proud so you can
@@ -31,6 +33,19 @@ in [docs/PLAN.md](docs/PLAN.md), with what it does not do yet (straight-bit inla
 AutoFit). Started from
 [ncCut2D](https://github.com/tmuka/ncsender-plugin-nccut2d) (itself from ncCAM and ncLaser, GPL-3.0). Text's design and
 what it does not do yet are in [docs/text.md](docs/text.md).
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Typed text as an inlay: the editor, the Make card and the section drawing](docs/images/inlay-text.png) | ![The pocket, cut in the preview](docs/images/inlay-pocket.png) |
+| **Type text:** the editor, Inlay or Sign, and the pocket and plug drawn in section. | **Pocket:** the V-bit cuts the letters' walls. |
+| ![The plug, mirrored, cut in the preview](docs/images/inlay-plug.png) | ![A drawing opened as a sign](docs/images/sign-drawing.png) |
+| **Plug:** the letters mirrored and left standing, the floor cleared round them. | **Sign from a drawing:** closed shapes V-carved, open lines engraved. |
+| ![The sign, cut in the preview](docs/images/sign-toolpaths.png) | |
+| **Sign:** one board, one program. | |
+
+Taken in the dev harness with `node dev/screenshots.mjs` (needs `node dev/serve.mjs` running).
 
 ## Credits
 
