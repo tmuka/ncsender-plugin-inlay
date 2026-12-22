@@ -67,6 +67,7 @@ const PIC = {
 
 const ICONS = {
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>', 16, 'stroke-width="2.2"'),
   next: svg('<path d="M9 6l6 6-6 6"/>', 16, 'stroke-width="2.4"'),
   part: svg('<path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/>', 20),
   upload: svg('<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', 28),
@@ -482,9 +483,10 @@ export function mountApp(root, host, engine) {
       <section class="ncc-main">
         <header class="ncc-topbar">
           <div class="ncc-brand" title="V-bit inlays: a pocket and its plug">inlays<span class="ncc-beta">Beta</span></div>
+          ${S.a || S.source === 'text' || S.loading ? '<button type="button" class="ncc-start-over" data-act="start" title="Back to the start: Inlay or Sign, then type text or open a drawing. What you have open now stays under Recent.">' + ICONS.plus + 'Start over</button>' : ''}
           <nav class="ncc-crumbs" aria-label="Steps"><ol>${STEPS.map((name, i) => {
             const n = i + 1, cls = n === step ? 'on' : n < S.maxStep || (n < step) ? 'done' : '';
-            return `<li><button class="ncc-step ${cls}" type="button" data-go="${n}" ${n <= S.maxStep ? '' : 'disabled'} ${n === step ? 'aria-current="step"' : ''}><span class="ncc-num">${cls === 'done' ? '✓' : n}</span><span class="ncc-step-name">${esc(name)}</span></button></li>`;
+            return `<li><button class="ncc-step ${cls}" type="button" data-go="${n}" ${n <= S.maxStep ? '' : 'disabled'} ${n === step ? 'aria-current="step"' : ''} title="${esc(name)}"><span class="ncc-num">${cls === 'done' ? '✓' : n}</span><span class="ncc-step-name">${esc(name)}</span></button></li>`;
           }).join('')}</ol></nav>
           <div class="ncc-conn" title="${S.connected ? 'Connected' : 'Not connected'}"><span class="ncc-dot ${S.connected ? 'ok' : ''}"></span><span class="ncc-conn-t">${S.connected ? 'Connected' : 'Not connected'}</span></div>
           <button class="ncc-close" type="button" data-act="close">${ICONS.close}Close</button>
@@ -559,7 +561,6 @@ export function mountApp(root, host, engine) {
           </div>
           <div style="display: flex; gap: 8px; align-items: center">
           ${recentList().length ? `<select class="ncc-select ncc-recent-pick" data-recent aria-label="Recent drawings" ${S.loading ? 'disabled' : ''}><option value="">Recent drawings…</option>${recentList().map((r) => `<option value="${esc(r.key)}">${esc(r.name)} · ${when(r.savedAt)}</option>`).join('')}</select>` : ''}
-          <button type="button" class="ncc-btn muted" data-act="start" style="white-space: nowrap" title="Back to the start: Inlay or Sign, then type text or open a drawing. This one stays under Recent.">New</button>
           </div>
         </div>
         <div class="ncc-drawing" data-drawing>${a ? drawingSvg() : busyBox(S.loading || 'Reading…', 'position: static; flex: 1')}</div>
@@ -604,7 +605,7 @@ export function mountApp(root, host, engine) {
         <div class="ncc-file">
           <div style="min-width: 0"><div class="ncc-file-name">Text</div>
             <div class="ncc-file-sub ncc-mono">${a ? `${n(a.size[0])} \u00d7 ${L(a.size[1])}` : '&nbsp;'}</div></div>
-          <div style="display: flex; gap: 8px; align-items: center">${pick}<button type="button" class="ncc-btn muted" data-act="start" style="white-space: nowrap" title="Back to the start: Inlay or Sign, then type text or open a drawing. This text stays under Recent.">New</button></div>
+          <div style="display: flex; gap: 8px; align-items: center">${pick}</div>
         </div>
         <div data-text-editor></div>
         <div class="ncc-drawing" data-drawing>${a ? drawingSvg() : `<div class="ncc-txt-empty">${S.error ? esc(S.error) : S.info?.notes ? esc(S.info.notes) : 'The letters show here as they will be cut.'}</div>`}</div>
