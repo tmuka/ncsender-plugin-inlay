@@ -188,6 +188,24 @@
     background: color-mix(in srgb, var(--color-accent) 5%, var(--color-surface-muted));
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 24px;
   }
+  .ncc-start { justify-content: safe center; gap: 12px; overflow: auto; }
+  .ncc-start-groups { width: 100%; max-width: 1500px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 600px), 1fr)); gap: 12px 28px; justify-items: center; }
+  .ncc-start-group { width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
+  .ncc-start-h { width: 100%; max-width: 760px; text-align: left; font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--color-text-secondary); margin-top: 6px; }
+  .ncc-choices { width: 100%; max-width: 760px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .ncc-choice { display: flex !important; flex-direction: column; align-items: stretch; gap: 6px; padding: 12px !important; border-radius: 14px !important; border: 2px solid var(--color-border) !important; background: var(--color-surface) !important; color: var(--color-text-primary) !important; text-align: left; cursor: pointer; font: inherit; margin: 0 !important; }
+  .ncc-choice:hover { border-color: color-mix(in srgb, var(--color-accent) 60%, var(--color-border)) !important; }
+  .ncc-choice[aria-pressed="true"] { border-color: var(--color-accent) !important; background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface)) !important; }
+  .ncc-choice .ncc-pic { width: 100%; height: auto; display: block; border-radius: 8px; }
+  .ncc-choice-t { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; }
+  .ncc-choice-t svg { width: 18px; height: 18px; padding: 3px; border-radius: 50%; background: var(--color-accent); color: #fff; flex-shrink: 0; }
+  .ncc-choice-s { font-size: 13px; line-height: 1.45; color: var(--color-text-secondary); }
+  .ncc-start .ncc-recent { max-width: 760px; }
+  .ncc-choices.mini { gap: 8px; max-width: 440px; }
+  .ncc-choice.mini { padding: 6px 6px 8px !important; border-radius: 10px !important; gap: 4px; }
+  .ncc-choice.mini .ncc-pic { border-radius: 6px; }
+  .ncc-choice.mini .ncc-choice-t { font-size: 14px; gap: 6px; padding-left: 2px; }
+  .ncc-choice.mini .ncc-choice-t svg { width: 15px; height: 15px; padding: 2px; }
   .ncc-drop.over { border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface-muted)); }
   .ncc-drop-icon { width: 64px; height: 64px; border-radius: 18px; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--color-accent) 16%, transparent); color: var(--color-accent); }
   .ncc-drop h2 { margin: 0; font-size: 20px; font-weight: 600; }
@@ -373,7 +391,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-beta.2-mxy67mnq';
+  var BUILD = '0.1.0-beta.2-mxy84whr';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.tmuka.ncinlay/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncc-root');

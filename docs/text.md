@@ -2,7 +2,7 @@
 
 **Status (2026-12-20):** built on branch `feat/text`: sections 1 to 3 (the editor, text as the drawing, Pocket / Plug /
 Surface on text, and Sign with V-Carve, Engrave and Outline), checked in the harness and by `tests/text.test.js`.
-Not yet: Thicken for single-line letters in an inlay, the Sign section drawing, reading a text back from a program's
+Not yet: the Sign section drawing, reading a text back from a program's
 header, Outline's On the line choice (Outline is always just inside the edge), Help.
 
 **Text** in inlays: type words, pick a font and a size, and the letters become the drawing. From there they are
@@ -87,7 +87,7 @@ after it is unchanged:
 | `strokeFont`, `outlineFont`, `flattenPath` | SVG stroke fonts; opentype.js outlines (Y up), flattened to a tolerance | as is |
 | `paragraphsFromDelta`, `layout` | Quill's delta to lines: alignment, kerning, font/size/bold/italic/underline/style per run, cap height, `missing` | as is; `qlstyle` values `fill` / `outline` read as V-Carve / Outline |
 | `unionOutline`, `joinChains` | overlapping glyphs made one outline | as is |
-| `thicken` | strokes made into thin outlines | for single-line letters in an inlay (section 3) |
+| `thicken` | strokes made into thin outlines | **not used** (decided against, section 3) |
 | `originOffset`, `build` placement | 9-point origin + Offset X/Y + angle, about the text's box | the angle and box as is; the origin becomes inlays' Zero (section 4) |
 | `hatch`, `sweepRun`, `fillSettings`, scan offset, overscan, `gcode`, writer | laser fill and output | **not used** |
 | `comment` | ASCII-only G-code comments | inlays' `gcode.js` writer has its own; use one |
@@ -144,8 +144,8 @@ drawing.
 **Text inlays come for free:** the letters are `S`, so Pocket, Plug and Surface run on them as on a drawing.
 In an inlay every letter is inlaid, whatever its V-Carve | Outline style (an outline can't be inlaid). Single-line
 letters can't be inlaid either: the plan warns ("Single-line letters are engraved, not inlaid: pick an outline font,
-or make them Sign"), and offers **Thicken** (QuickLaser's `thicken`, then a union: strokes grown into outlines of a
-typed width) as a later option.
+or make them Sign"). **Thicken** (strokes grown into outlines of a typed width) was decided against (2026-12-21):
+the outline fonts inlay better, and a Sign engraves single-line letters.
 
 ### 3.1 Sign: V-carve only, Engrave, Outline
 
@@ -253,7 +253,7 @@ sooner and simpler, to fewer people, until inlays is listed.
   plugins run on ncSender's page origin, so inlays could read and write the same store, and a font added in one
   shows in the other. Ask stmoha; until then inlays reads QuickLaser's store and writes its own
   (`ncsender.inlays.fonts`)? Or one store both own?
-- **Thicken single-line letters for inlays:** worth it, or point to outline fonts?
+- ~~Thicken single-line letters for inlays~~: no (2026-12-21); outline fonts for inlays, a Sign for single-line letters.
 - **Sign for drawings:** Outline per shape, or only V-Carve and Engrave?
 - **Offset X / Y vs inlays' stock margin:** the offset moves the text within the stock (stock grows), or moves the
   zero (stock unchanged)? The first keeps QuickLaser's meaning.

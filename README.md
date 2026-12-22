@@ -10,8 +10,11 @@ V-bit inlays inside ncSender: one drawing, two programs.
 - Each part has its own wood, thickness, stock and zero. Both use the same V-bit so the walls match.
 - Opens DXF, SVG, PDF and Illustrator drawings (shapes to inlay: letters, a logo). Tools come from your Tool
   Library; speeds and feeds from the material.
-- **Type text** instead of opening a drawing: the editor from QuickLaser's Text tab (a font per selection, Letter
-  Height, bold, italic, underline, alignment, your own .ttf/.otf/.woff fonts kept in the browser). The letters are the
+- **Start screen:** pick Inlay or Sign (pictures show the difference), then type text or open a drawing (or drop
+  one anywhere). **New** comes back to it; what you made last stays under Recent.
+- **Type text** instead of opening a drawing: the editor from QuickLaser's Text tab (font, Letter Height, bold,
+  italic, underline, alignment, your own .ttf/.otf/.woff fonts kept in the browser). With nothing selected a change
+  applies to all the text; select words or letters to change only them. The letters are the
   drawing, so they inlay as any drawing does.
 - **Make: Inlay | Sign.** A sign is one board: V-carved by width (no plug), single-line letters and a drawing's open
   lines engraved, and letters set to Outline followed just inside their edge.
