@@ -195,25 +195,30 @@ function hull(pts) {
   return lo.slice(0, -1).concat(hi.slice(0, -1));
 }
 
-// The V-bit: one for both parts (they must cut the same angle). Nearest the
-// preferred angle among those that reach the deepest cut and are wide enough
-// for it, then the smallest. job.inlay.vbit: a tool id to use.
-// need: the pocket's wall is the deepest V-bit cut. By width, a function of the bit: how deep the drawing goes with
-// it (its widest place's half-width over the bit's k, to the max), so a deep blank max doesn't rule out the angle asked.
-export function inlayVBit(tools, inlay, forced = null, need = inlay.depth) {
+// The V-bit: one for both parts (they must cut the same angle). job.inlay.vbit: a tool id to use.
+// need: the pocket's wall is the deepest V-bit cut. A bit fits when it reaches it and is wide enough for it.
+// Fixed depth: nearest the preferred angle among the bits that fit, then the smallest.
+// By width (a V-carve), any bit can cut it: one that doesn't reach the max goes as deep as it reaches, and an end mill
+// clears the floor. So the angle asked comes first; then a bit that fits, or whose cone is wider than the drawing's
+// widest place (within(t): it reaches all the drawing needs); then the smallest of those, or the one reaching deepest.
+export function inlayVBit(tools, inlay, forced = null, need = inlay.depth, within = null) {
   const vbits = tools.filter((t) => (t.kind === 'vbit' || t.kind === 'chamfer') && t.angle > 0 && t.angle < 180);
-  const needOf = typeof need === 'function' ? need : () => need;
-  const fits = (t) => { const n = needOf(t); return t.diameter / 2 >= n * Math.tan(half(t)) - 1e-6 && fluteOk(t, n); };
+  const width = inlay.depthBy !== 'fixed';
+  const memo = new Map();
+  const fits = (t) => {
+    if (!memo.has(t)) memo.set(t, (t.diameter / 2 >= need * Math.tan(half(t)) - 1e-6 && fluteOk(t, need)) || (width && !!within && within(t)));
+    return memo.get(t);
+  };
   const ok = vbits.filter(fits);
-  const asked = ok.find((t) => t.id === inlay.vbit);
+  const asked = (width ? vbits : ok).find((t) => t.id === inlay.vbit);
   // A V-bit picked in the operations list is used for every program, whether or not it reaches (the plan says so)
   const picked = forced != null ? vbits.find((t) => t.id === forced) : null;
-  let tool = picked || asked || ok.sort((x, y) => Math.abs(x.angle - inlay.angle) - Math.abs(y.angle - inlay.angle) || x.diameter - y.diameter)[0] || null;
-  // A V-carve can go as deep as the bit reaches: with none reaching the max, the one that reaches deepest
-  if (!tool && inlay.depthBy !== 'fixed') tool = vbits.slice().sort((x, y) => reachOf(y) - reachOf(x))[0] || null;
-  // (need, said in the warnings: for the bit used; with none, the most any bit needs)
-  const said = tool ? needOf(tool) : Math.max(0, ...vbits.map(needOf));
-  return { tool, vbits, need: said, reaches: !!tool && (fits(tool) || inlay.depthBy !== 'fixed') };
+  const off = (t) => Math.abs(t.angle - inlay.angle);
+  const best = width
+    ? vbits.slice().sort((x, y) => off(x) - off(y) || fits(y) - fits(x) || (fits(x) ? x.diameter - y.diameter : reachOf(y) - reachOf(x)))[0]
+    : ok.sort((x, y) => off(x) - off(y) || x.diameter - y.diameter)[0];
+  const tool = picked || asked || best || null;
+  return { tool, vbits, need, reaches: !!tool && (width || fits(tool)) };
 }
 
 // How deep a V-bit's cone and flutes reach
@@ -224,30 +229,25 @@ const reachOf = (t) => Math.min(t.diameter / 2 / Math.tan(half(t)), t.fluteLengt
 // reaches. (Not from the plug board: a plug board's thickness typed between cutting the pocket and the plug would
 // plan the plug for another pocket. A plug board too thin for it is warned.) d: the
 // deepest the pocket really goes (the max, or less when every shape is narrower). widest: S's half-width at its widest.
-export function depthPlan(S, inlay, tools, forced = null) {
+export function depthPlan(S, inlay, tools, forced = null, Sw = S) {
+  // Sw: the drawing as drawn (the plug's S is mirrored): the pocket's and the plug's bit and depth are decided on the
+  // same loops, so the offsets' rounding can't make them differ
   const width = inlay.depthBy !== 'fixed';
   const boards = Math.max(0.5, inlay.pocket.thickness / 3);
   const want = width ? (inlay.maxDepth > 0 ? inlay.maxDepth : boards) : inlay.depth;
-  if (!width) {
-    const v = inlayVBit(tools, inlay, forced, want);
-    const k = v.tool ? Math.tan(half(v.tool)) : Math.tan(Math.PI / 6);
-    return { ...v, k, width, dmax: inlay.depth, d: inlay.depth, boards };
-  }
-  // S's half-width at its widest (to 0.01 mm, just past it), looked for only as far as the widest V at the max
-  // (Infinity: wider than that, a floor at the max whatever the bit)
-  const kMax = Math.max(Math.tan(Math.PI / 6), ...tools.filter((t) => (t.kind === 'vbit' || t.kind === 'chamfer') && t.angle > 0 && t.angle < 180).map((t) => Math.tan(half(t))));
-  let w = Infinity;
-  if (S.length && !C.offset(S, -want * kMax).length) {
-    let lo = 0, hi = want * kMax;
-    while (hi - lo > 0.005) { const m = (lo + hi) / 2; if (C.offset(S, -m).length) lo = m; else hi = m; }
-    w = hi;
-  }
-  const v = inlayVBit(tools, inlay, forced, (t) => Math.min(want, w / Math.tan(half(t))));
+  // Whether the drawing is everywhere narrower than the bit's cone where it stops (its widest place needs no floor)
+  const within = (t) => !Sw.length || !C.offset(Sw, -reachOf(t) * Math.tan(half(t))).length;
+  const v = inlayVBit(tools, inlay, forced, want, within);
   const k = v.tool ? Math.tan(half(v.tool)) : Math.tan(Math.PI / 6);
+  if (!width) return { ...v, k, width, dmax: inlay.depth, d: inlay.depth, boards };
   const dmax = v.tool ? Math.min(want, reachOf(v.tool)) : want;
-  // narrower everywhere than the V at the max: as deep as the widest place (no floor left at the bottom, only the
-  // centre lines)
-  const d = Math.min(dmax, w / k);
+  let d = dmax;
+  if (Sw.length && !C.offset(Sw, -dmax * k).length) {
+    // narrower everywhere than the V at the max: the half-width at the widest (to 0.01 mm)
+    let lo = 0, hi = dmax * k;
+    while (hi - lo > 0.005) { const m = (lo + hi) / 2; if (C.offset(Sw, -m).length) lo = m; else hi = m; }
+    d = hi / k; // (just past the widest: no floor left at the bottom, only the centre lines)
+  }
   return { ...v, k, width, dmax, d, boards };
 }
 
@@ -478,7 +478,7 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
   const pJob = { ...job, material, finish, zero: job.zero || { xy: 'front-left', z: 'top' }, inlay: { ...inlay, part } };
 
   const S = sign ? signRegion(a) : inlayRegion(a, part === 'plug');
-  const dp = depthPlan(S, inlay, tools, job.toolOverride?.vbit);
+  const dp = depthPlan(S, inlay, tools, job.toolOverride?.vbit, part === 'plug' ? inlayRegion(a, false) : S);
   const { tool: vbit, vbits, need, reaches, k, width: byWidth } = dp;
   const open = a.shapes.length - a.loops.filter(Boolean).length;
   const textLines = a.shapes.some((s) => s.style === 'stroke');
