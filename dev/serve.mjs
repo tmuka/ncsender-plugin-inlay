@@ -27,7 +27,7 @@ createServer((req, res) => {
   if (p === '/api/updates/check') return json(res, { currentVersion: process.env.NCSENDER_VERSION || '2.0.230' });
   if (p === '/api/tools') return json(res, process.env.TOOLS ? JSON.parse(readFileSync(process.env.TOOLS, 'utf8')) : LIBRARY);
   if (p === '/api/firmware') return json(res, { settings: { 30: { value: '24000' }, 110: { value: '5000' }, 111: { value: '5000' }, 130: { value: '800' }, 131: { value: '800' }, 132: { value: '150' } } });
-  if (p === '/api/server-state') return json(res, { machineState: { connected: true, tool: 1 } });
+  if (p === '/api/server-state') return json(res, { machineState: { connected: true, tool: +(process.env.LOADED_TOOL || 1) } });
   // The plugin's settings (kept for the server's run)
   if (p === '/api/plugins/com.tmuka.ncinlay/settings') {
     if (req.method !== 'PUT') return json(res, prefs);

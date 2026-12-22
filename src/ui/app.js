@@ -207,6 +207,9 @@ export function mountApp(root, host, engine) {
     S.maxRapid = Math.min(val('110') || 5000, val('111') || 5000);
     if (val('130') && val('131')) S.travel = { x: val('130'), y: val('131'), z: val('132') };
     S.connected = !!state?.machineState?.connected;
+    // The V-bit in the spindle now (ncSender's tool number, numbered as the Tool Library is): the default V-bit
+    const inSpindle = Number(ms?.tool);
+    S.loadedVbit = inSpindle > 0 ? S.tools.find((t) => (t.kind === 'vbit' || t.kind === 'chamfer') && t.angle > 0 && t.angle < 180 && Number(N.toolNumber(t, S.numbering)) === inSpindle) || null : null;
     render();
     S.recent = await store.recent();
     if (S.recent.length && !S.a && !S.loading) openRecent(S.recent[0].key);
@@ -350,9 +353,21 @@ export function mountApp(root, host, engine) {
     remember();
   }
 
+  // A job with no V-bit picked takes the one in the spindle, and the angle buttons say its angle, until an angle is
+  // picked or "Choose it for me" (vbitAuto: the plan picks, for this job from then on)
+  function preferLoadedVbit() {
+    const j = S.job, t = S.loadedVbit;
+    if (!j || !t || j.vbitAuto) return;
+    // (a bit picked in Operations stays; one taken from the spindle follows what is in it now)
+    if (j.toolOverride?.vbit != null && (j.vbitLoaded !== j.toolOverride.vbit || j.toolOverride.vbit === t.id)) return;
+    j.toolOverride = { ...j.toolOverride, vbit: t.id };
+    j.vbitLoaded = t.id;
+    j.inlay.angle = [30, 60, 90].reduce((b, a) => (Math.abs(a - t.angle) < Math.abs(b - t.angle) ? a : b), 60);
+  }
   async function replan(paths = false) {
     // Nothing is planned until the stock's thickness is given
     if (!S.a || !(S.job?.stock.thickness > 0)) { S.plan = null; S.part = null; render(); return; }
+    preferLoadedVbit();
     const seq = ++planSeq;
     S.planning = true;
     if (paths) S.result = null;
@@ -754,8 +769,8 @@ export function mountApp(root, host, engine) {
   function vbitPickedCard() {
     const id = S.job.toolOverride?.vbit;
     if (id == null) return '';
-    const t = S.tools.find((x) => x.id === id);
-    return `<div class="ncc-card"><div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title">V-bit picked: ${esc(t ? t.name : `tool ${id}`)}</div><div class="ncc-row-sub">One V-bit for the pocket, the plug and the surface, so the walls fit. A steeper or wider bit changes how deep and how narrow the walls can be.</div></div><button type="button" class="ncc-btn muted" data-act="vbit-auto">Choose it for me</button></div></div>`;
+    const t = S.tools.find((x) => x.id === id), spindle = S.job.vbitLoaded === id;
+    return `<div class="ncc-card"><div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title">${spindle ? 'V-bit in the spindle' : 'V-bit picked'}: ${esc(t ? t.name : `tool ${id}`)}</div><div class="ncc-row-sub">One V-bit for the pocket, the plug and the surface, so the walls fit. A steeper or wider bit changes how deep and how narrow the walls can be.</div></div><button type="button" class="ncc-btn muted" data-act="vbit-auto">Choose it for me</button></div></div>`;
   }
 
   // Which V-bit the plan uses: the nearest to the angle asked (at a fixed depth, among those that reach it; by width
@@ -765,6 +780,7 @@ export function mountApp(root, host, engine) {
     const op = S.plan?.ops?.find((o) => o.role === 'vbit');
     if (!op) return 'The nearest in your Tool Library that reaches the depth. Both parts use the same bit.';
     const asked = S.job.inlay.angle;
+    if (S.job.toolOverride?.vbit != null && S.job.vbitLoaded === S.job.toolOverride.vbit) return `Using ${esc(op.tool.name)} (${Math.round(op.tool.angle)}\u00b0), the V-bit in the spindle now${isSign(S.job) ? '' : ', for the pocket, the plug and the surface'}. Pick an angle to choose another.`;
     if (S.job.toolOverride?.vbit != null) return `Using ${esc(op.tool.name)} (${Math.round(op.tool.angle)}\u00b0), picked in Operations for the pocket, the plug and the surface.`;
     const guess = op.tool.angleGuessed ? ` Its angle isn\u2019t in the Tool Library (taper angle) or its name, so ${Math.round(op.tool.angle)}\u00b0 is a guess: set it there, or both parts are cut for the wrong wall.` : '';
     return `Using ${esc(op.tool.name)} (${Math.round(op.tool.angle)}\u00b0)${Math.round(op.tool.angle) === asked || op.tool.angleGuessed ? '' : `: no ${asked}\u00b0 bit in your Tool Library${S.job.inlay.depthBy === 'fixed' ? ' reaches the depth' : ''}`}. Both parts use it.${guess}`;
@@ -1454,7 +1470,7 @@ export function mountApp(root, host, engine) {
     if (d.inlayCutout) { S.job.inlay.cutout = d.inlayCutout; return changed(); }
     if (d.inlayTwobits) { S.job.inlay.twoBits = d.inlayTwobits; return changed(); }
     if (d.inlayDepthby) { S.job.inlay.depthBy = d.inlayDepthby; return changed(); }
-    if (d.inlayAngle) { S.job.inlay.angle = +d.inlayAngle; delete S.job.toolOverride.vbit; return changed(); } // a new angle asked for: the bit picked before no longer stands
+    if (d.inlayAngle) { S.job.inlay.angle = +d.inlayAngle; delete S.job.toolOverride.vbit; S.job.vbitAuto = true; return changed(); } // a new angle asked for: the bit picked before no longer stands
     if (d.act === 'save-both') return saveBoth(t);
     if (d.act === 'text-new') return openText();
     if (d.act === 'open-file') return root.querySelector('[data-file]')?.click();
@@ -1467,7 +1483,7 @@ export function mountApp(root, host, engine) {
       return (m === 'sign') === isSign(S.job) ? render() : setPart(m === 'sign' ? 'sign' : 'pocket');
     }
     if (d.act === 'show-bad') return showBad();
-    if (d.act === 'vbit-auto') { delete S.job.toolOverride.vbit; return changed(); }
+    if (d.act === 'vbit-auto') { delete S.job.toolOverride.vbit; S.job.vbitAuto = true; return changed(); }
     if (d.zero) { S.job.zero.xy = d.zero; return changed(); }
     if (d.z) { S.job.zero.z = d.z; savePrefs({ zeroZ: d.z }); return changed(); }
     if (d.finish) { S.job.finish = d.finish; return changed(); }
@@ -1613,7 +1629,7 @@ export function mountApp(root, host, engine) {
       c.size = Math.max(CHAMFER.min, Math.min(CHAMFER.max, v)); c.last = c.size;
       return changed();
     }
-    if (t.dataset.tool) { S.job.toolOverride[t.dataset.tool] = +t.value || t.value; return changed(); }
+    if (t.dataset.tool) { S.job.toolOverride[t.dataset.tool] = +t.value || t.value; if (t.dataset.tool === 'vbit') delete S.job.vbitLoaded; return changed(); }
     if (t.dataset.size) {
       const k = +t.dataset.size, v = mmOf(t);
       if (!(v && S.a?.size[k] > 0)) return render();
