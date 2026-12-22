@@ -198,10 +198,12 @@ function hull(pts) {
 // The V-bit: one for both parts (they must cut the same angle). Nearest the
 // preferred angle among those that reach the deepest cut and are wide enough
 // for it, then the smallest. job.inlay.vbit: a tool id to use.
+// need: the pocket's wall is the deepest V-bit cut. By width, a function of the bit: how deep the drawing goes with
+// it (its widest place's half-width over the bit's k, to the max), so a deep blank max doesn't rule out the angle asked.
 export function inlayVBit(tools, inlay, forced = null, need = inlay.depth) {
-  // (need: the pocket's wall is the deepest V-bit cut)
   const vbits = tools.filter((t) => (t.kind === 'vbit' || t.kind === 'chamfer') && t.angle > 0 && t.angle < 180);
-  const fits = (t) => t.diameter / 2 >= need * Math.tan(half(t)) - 1e-6 && fluteOk(t, need);
+  const needOf = typeof need === 'function' ? need : () => need;
+  const fits = (t) => { const n = needOf(t); return t.diameter / 2 >= n * Math.tan(half(t)) - 1e-6 && fluteOk(t, n); };
   const ok = vbits.filter(fits);
   const asked = ok.find((t) => t.id === inlay.vbit);
   // A V-bit picked in the operations list is used for every program, whether or not it reaches (the plan says so)
@@ -209,7 +211,9 @@ export function inlayVBit(tools, inlay, forced = null, need = inlay.depth) {
   let tool = picked || asked || ok.sort((x, y) => Math.abs(x.angle - inlay.angle) - Math.abs(y.angle - inlay.angle) || x.diameter - y.diameter)[0] || null;
   // A V-carve can go as deep as the bit reaches: with none reaching the max, the one that reaches deepest
   if (!tool && inlay.depthBy !== 'fixed') tool = vbits.slice().sort((x, y) => reachOf(y) - reachOf(x))[0] || null;
-  return { tool, vbits, need, reaches: !!tool && (fits(tool) || inlay.depthBy !== 'fixed') };
+  // (need, said in the warnings: for the bit used; with none, the most any bit needs)
+  const said = tool ? needOf(tool) : Math.max(0, ...vbits.map(needOf));
+  return { tool, vbits, need: said, reaches: !!tool && (fits(tool) || inlay.depthBy !== 'fixed') };
 }
 
 // How deep a V-bit's cone and flutes reach
@@ -224,17 +228,26 @@ export function depthPlan(S, inlay, tools, forced = null) {
   const width = inlay.depthBy !== 'fixed';
   const boards = Math.max(0.5, inlay.pocket.thickness / 3);
   const want = width ? (inlay.maxDepth > 0 ? inlay.maxDepth : boards) : inlay.depth;
-  const v = inlayVBit(tools, inlay, forced, want);
-  const k = v.tool ? Math.tan(half(v.tool)) : Math.tan(Math.PI / 6);
-  if (!width) return { ...v, k, width, dmax: inlay.depth, d: inlay.depth, boards };
-  const dmax = v.tool ? Math.min(want, reachOf(v.tool)) : want;
-  let d = dmax;
-  if (S.length && !C.offset(S, -dmax * k).length) {
-    // narrower everywhere than the V at the max: the half-width at the widest (to 0.01 mm)
-    let lo = 0, hi = dmax * k;
-    while (hi - lo > 0.005) { const m = (lo + hi) / 2; if (C.offset(S, -m).length) lo = m; else hi = m; }
-    d = hi / k; // (just past the widest: no floor left at the bottom, only the centre lines)
+  if (!width) {
+    const v = inlayVBit(tools, inlay, forced, want);
+    const k = v.tool ? Math.tan(half(v.tool)) : Math.tan(Math.PI / 6);
+    return { ...v, k, width, dmax: inlay.depth, d: inlay.depth, boards };
   }
+  // S's half-width at its widest (to 0.01 mm, just past it), looked for only as far as the widest V at the max
+  // (Infinity: wider than that, a floor at the max whatever the bit)
+  const kMax = Math.max(Math.tan(Math.PI / 6), ...tools.filter((t) => (t.kind === 'vbit' || t.kind === 'chamfer') && t.angle > 0 && t.angle < 180).map((t) => Math.tan(half(t))));
+  let w = Infinity;
+  if (S.length && !C.offset(S, -want * kMax).length) {
+    let lo = 0, hi = want * kMax;
+    while (hi - lo > 0.005) { const m = (lo + hi) / 2; if (C.offset(S, -m).length) lo = m; else hi = m; }
+    w = hi;
+  }
+  const v = inlayVBit(tools, inlay, forced, (t) => Math.min(want, w / Math.tan(half(t))));
+  const k = v.tool ? Math.tan(half(v.tool)) : Math.tan(Math.PI / 6);
+  const dmax = v.tool ? Math.min(want, reachOf(v.tool)) : want;
+  // narrower everywhere than the V at the max: as deep as the widest place (no floor left at the bottom, only the
+  // centre lines)
+  const d = Math.min(dmax, w / k);
   return { ...v, k, width, dmax, d, boards };
 }
 
