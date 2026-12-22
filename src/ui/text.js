@@ -183,12 +183,18 @@ export class TextEditor {
     if (shared.samples[id]) return shared.samples[id];
     const info = core.fontInfo(id);
     const ready = (i) => { const f = shared.fonts[core.fontFile(i, false, false).file]; return !!(f && f.paths); };
-    if (!(info ? ready(info) : shared.user[id]?.font) || !ready(core.fontInfo(core.DEFAULTS.font))) return null;
+    if (!(info ? ready(info) : shared.user[id]?.font)) return null;
+    // The font that stands in for a letter this one lacks may not be read yet: the letter is then left out, and the
+    // sample made again later (QuickLaser 0.14.0)
+    const whole = ready(core.fontInfo(core.DEFAULTS.font));
+    const get = whole ? this.getFont : (other, bold, italic) => this.getFont(id, bold, italic);
     const chars = Array.from(this.fontName(id)).map((ch) => ({ ch, font: id, cap: 10, style: 'fill' }));
-    const line = core.layout([{ align: 'left', cap: 10, chars }], this.getFont, { tolerance: 0.1 }).lines[0];
+    const set = core.layout([{ align: 'left', cap: 10, chars }], get, { tolerance: 0.1 }), line = set.lines[0];
     let width = 1;
     line.fill.concat(line.strokes).forEach((p) => p.forEach((q) => { if (q.x + 1 > width) width = q.x + 1; }));
-    return (shared.samples[id] = `<svg class="ncc-txt-sample" viewBox="-0.5 -13.5 ${fixed(width)} 18" style="width:${Math.round((width * 26) / 18)}px"><path class="f" d="${pathData(line.fill, true)}"/><path class="s" d="${pathData(line.strokes)}"/></svg>`);
+    const made = `<svg class="ncc-txt-sample" viewBox="-0.5 -13.5 ${fixed(width)} 18" style="width:${Math.round((width * 26) / 18)}px"><path class="f" d="${pathData(line.fill, true)}"/><path class="s" d="${pathData(line.strokes)}"/></svg>`;
+    if (whole || !set.missing.length) shared.samples[id] = made;
+    return made;
   }
   showFont(id) {
     this.currentFont = id;
@@ -217,7 +223,7 @@ export class TextEditor {
     this.drawMenu();
     this.highlight(Math.max(0, at), true);
     this.ready().then(() => Promise.all(this.fontList().map((f) => this.loadRegular(f.id).catch(() => {})))).then(() => {
-      if (this.fontMenu.hidden) return;
+      if (this.fontMenu.hidden) { this.showFont(this.currentFont); return; } // (closed before the fonts were read: the box still shows its sample)
       const top = this.fontMenu.scrollTop;
       this.drawMenu();
       this.fontMenu.scrollTop = top;
