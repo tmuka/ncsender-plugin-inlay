@@ -12,6 +12,7 @@
 // its web font names (qlt-<font>), so a delta means the same in both plugins
 // and either can register them on the page.
 import { textCore as core, textShapes } from '../core/text.js';
+import { union } from '../core/clip.js';
 import { textToMm, formatMm } from 'ncsender-unit-input';
 
 const USER_FONTS_DB = 'ncsender.quicklaser.fonts'; // QuickLaser's: a font added in either shows in both
@@ -122,8 +123,11 @@ export class TextEditor {
     font.chars.forEach((ch) => {
       if (Array.from(ch).length !== 1) return;
       const path = new ot.Path(), code = ch.codePointAt(0);
-      core.thicken(font.paths(ch, cap / 150), cap * 0.045).forEach((shape) => {
-        shape.forEach((p, i) => path[i ? 'lineTo' : 'moveTo'](Math.round(p.x), Math.round(p.y)));
+      // One outline per letter: the browser fills this font even-odd, so where a stroke goes back over itself (EMS
+      // Readability's T bar, its Y stem) the two pieces would cancel and that part of the letter vanish
+      const pieces = core.thicken(font.paths(ch, cap / 150), cap * 0.045).map((shape) => shape.map((p) => [p.x, p.y]));
+      union(pieces).forEach((loop) => {
+        loop.forEach(([x, y], i) => path[i ? 'lineTo' : 'moveTo'](Math.round(x), Math.round(y)));
         path.close();
       });
       glyphs.push(new ot.Glyph({ name: `u${code.toString(16)}`, unicode: code, advanceWidth: Math.round(font.advance(ch)), path }));
