@@ -476,19 +476,21 @@ export function mountApp(root, host, engine) {
       'Watch the cut play through. When it looks right, load it.',
     ][step - 1];
     const title = [isSign(S.job) && S.a ? 'The sign' : S.a ? 'The inlay' : S.source === 'text' ? 'Type your text' : 'What are you making?', 'What are you cutting it from?', 'Here’s the plan', S.simChecks && !S.simChecks.ok ? 'Check the warnings' : 'Ready to cut'][step - 1];
+    // One bar across the top: the name, the steps as a breadcrumb (a step reached goes back to it), the
+    // connection and Close. (A left rail took 220 px of every screen for four links.)
     root.innerHTML = `
-      <nav class="ncc-rail" aria-label="Steps">
-        <div class="ncc-rail-head"><div class="ncc-eyebrow">Plugin</div><div class="ncc-rail-title">inlays<span class="ncc-beta">Beta</span></div><div class="ncc-rail-sub">V-bit inlays: a pocket and its plug</div></div>
-        <div class="ncc-steps">${STEPS.map((name, i) => {
-          const n = i + 1, cls = n === step ? 'on' : n < S.maxStep || (n < step) ? 'done' : '';
-          return `<button class="ncc-step ${cls}" type="button" data-go="${n}" ${n <= S.maxStep ? '' : 'disabled'}><span class="ncc-num">${cls === 'done' ? '✓' : n}</span>${esc(name)}</button>`;
-        }).join('')}</div>
-        <button class="ncc-close" type="button" data-act="close">${ICONS.close}Close</button>
-      </nav>
       <section class="ncc-main">
+        <header class="ncc-topbar">
+          <div class="ncc-brand" title="V-bit inlays: a pocket and its plug">inlays<span class="ncc-beta">Beta</span></div>
+          <nav class="ncc-crumbs" aria-label="Steps"><ol>${STEPS.map((name, i) => {
+            const n = i + 1, cls = n === step ? 'on' : n < S.maxStep || (n < step) ? 'done' : '';
+            return `<li><button class="ncc-step ${cls}" type="button" data-go="${n}" ${n <= S.maxStep ? '' : 'disabled'} ${n === step ? 'aria-current="step"' : ''}><span class="ncc-num">${cls === 'done' ? '✓' : n}</span><span class="ncc-step-name">${esc(name)}</span></button></li>`;
+          }).join('')}</ol></nav>
+          <div class="ncc-conn" title="${S.connected ? 'Connected' : 'Not connected'}"><span class="ncc-dot ${S.connected ? 'ok' : ''}"></span><span class="ncc-conn-t">${S.connected ? 'Connected' : 'Not connected'}</span></div>
+          <button class="ncc-close" type="button" data-act="close">${ICONS.close}Close</button>
+        </header>
         <div class="ncc-top">
           <div><h1>${esc(title)}</h1><p class="ncc-lede">${esc(lede)}</p></div>
-          <div class="ncc-conn"><span class="ncc-dot ${S.connected ? 'ok' : ''}"></span>${S.connected ? 'Connected' : 'Not connected'}</div>
         </div>
         <div class="ncc-body ${step === 3 ? 'fixed' : ''}">${[stepDrawing, stepStock, stepOps, stepPreview][step - 1]()}</div>
         <div class="ncc-foot">${footer()}</div>
@@ -564,7 +566,7 @@ export function mountApp(root, host, engine) {
         <div class="ncc-row-sub" style="margin: 0">${isSign(S.job) ? 'Closed shapes are V-carved, open lines engraved.' : 'Closed shapes are inlaid (a hole inside a shape stays wood). Open lines are left out.'}</div>
       </div>
       <div class="ncc-col ncc-side" data-keep-scroll="cuts">
-        ${a ? `${makeCard()}${isSign(S.job) ? `${sizeCard()}${signCard()}` : `${sectionCard()}${sizeCard()}${inlayCard()}`}${planHints(true)}` : ''}
+        ${a ? `<div class="ncc-side-a">${makeCard()}${isSign(S.job) ? sizeCard() : `${sectionCard()}${sizeCard()}`}</div><div class="ncc-side-b">${isSign(S.job) ? signCard() : inlayCard()}${planHints(true)}</div>` : ''}
       </div>`;
   }
 
@@ -609,7 +611,7 @@ export function mountApp(root, host, engine) {
         ${a && S.info?.notes ? `<div class="ncc-hint bad">${ICONS.warn}<span>${esc(S.info.notes)}</span></div>` : ''}
       </div>
       <div class="ncc-col ncc-side" data-keep-scroll="cuts">
-        ${a && j ? `${placeCard()}${makeCard()}${isSign(j) ? signCard() : `${sectionCard()}${inlayCard()}`}${planHints(true)}` : makeCard()}
+        ${a && j ? `<div class="ncc-side-a">${placeCard()}${makeCard()}${isSign(j) ? '' : sectionCard()}</div><div class="ncc-side-b">${isSign(j) ? signCard() : inlayCard()}${planHints(true)}</div>` : makeCard()}
       </div>`;
   }
 

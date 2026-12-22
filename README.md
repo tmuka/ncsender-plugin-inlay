@@ -14,6 +14,8 @@ V-bit inlays inside ncSender: one drawing, two programs.
   Library; speeds and feeds from the material.
 - **Start screen:** pick Inlay or Sign (pictures show the difference), then type text or open a drawing (or drop
   one anywhere). **New** comes back to it; what you made last stays under Recent.
+- The steps run along the top (a step reached goes back to it), so the drawing and its settings get the whole width;
+  on a wide or portrait screen the settings sit in two columns, so there is less to scroll.
 - **Type text** instead of opening a drawing: the editor from QuickLaser's Text tab (font, Letter Height, bold,
   italic, underline, alignment, your own .ttf/.otf/.woff fonts kept in the browser). With nothing selected a change
   applies to all the text; select words or letters to change only them. The letters are the

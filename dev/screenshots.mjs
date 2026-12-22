@@ -8,10 +8,10 @@ const exe = process.env.CHROME || [`${process.env.HOME}/Library/Caches/ms-playwr
 const out = process.env.OUT || 'docs/images';
 mkdirSync(out, { recursive: true });
 const b = await chromium.launch({ executablePath: exe, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const ctx = await b.newContext({ viewport: { width: 1600, height: 1000 } });
+const ctx = await b.newContext({ viewport: { width: 1920, height: 1080 } });
 const p = await ctx.newPage();
 p.on('pageerror', (e) => console.log('PAGE ERROR', e.message));
-const shot = async (name) => { await p.waitForTimeout(600); await p.screenshot({ path: `${out}/${name}.png`, clip: { x: 24, y: 27, width: 1552, height: 949 } }); console.log('saved', `${out}/${name}.png`); };
+const shot = async (name) => { await p.waitForTimeout(600); await p.screenshot({ path: `${out}/${name}.png`, clip: { x: 24, y: 27, width: 1872, height: 1029 } }); console.log('saved', `${out}/${name}.png`); };
 const ready = () => p.waitForFunction(() => { const n = document.querySelector('.ncc-foot .ncc-next'); return n && !n.disabled && !n.classList.contains('busy'); }, null, { timeout: 120000 });
 const toolpaths = async () => {
   for (const n of [2, 3]) { await p.click(`.ncc-foot [data-go="${n}"]`); await p.waitForTimeout(500); }
