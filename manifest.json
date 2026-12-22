@@ -1,11 +1,11 @@
 {
   "id": "com.tmuka.ncinlay",
   "name": "inlays",
-  "version": "0.1.0-beta.1",
+  "version": "0.1.0-beta.2",
   "minAppVersion": "2.0.88",
   "configUi": "config.html",
   "author": "tmuka",
-  "description": "Cuts V-bit inlays from a 2D drawing: the pocket for the dark wood, the matching plug (mirrored) for the light wood, and a Surface program to take the plugs flush after gluing. Each part has its own stock and zero. Beta.",
+  "description": "Cuts V-bit inlays from a 2D drawing or typed text: the pocket for the dark wood, the matching plug (mirrored) for the light wood, and a Surface program to take the plugs flush after gluing. Also signs: V-carved, engraved or outlined. Each part has its own stock and zero. Beta.",
   "category": "gcode-generator",
   "repository": "https://github.com/tmuka/ncsender-plugin-inlay",
   "icon": "inlays-icon-6.png",

@@ -26,8 +26,8 @@ V-bit inlays inside ncSender: one drawing, two programs.
 **Beta.** Tested in the dev harness and on one machine; cut your first inlay in scrap. The geometry and the plan are
 in [docs/PLAN.md](docs/PLAN.md), with what it does not do yet (straight-bit inlays, plugs as separate pieces for
 AutoFit). Started from
-[ncCut2D](https://github.com/tmuka/ncsender-plugin-nccut2d) (itself from ncCAM and ncLaser, GPL-3.0). Text is planned in
-[docs/text.md](docs/text.md).
+[ncCut2D](https://github.com/tmuka/ncsender-plugin-nccut2d) (itself from ncCAM and ncLaser, GPL-3.0). Text's design and
+what it does not do yet are in [docs/text.md](docs/text.md).
 
 ## Credits
 

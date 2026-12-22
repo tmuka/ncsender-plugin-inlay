@@ -1,12 +1,16 @@
-First beta of **inlays**: V-bit inlays inside ncSender, from one drawing.
+Second beta of **inlays**: type text, make signs, and the V-bit angle you pick is used.
 
-- **Pocket** for the dark wood: an end mill clears the floor, the V-bit cuts the sloped wall. Narrow places go as
-  deep as their width lets the V-bit go (a V-carve), and the V-bit clears what the end mill can't reach.
-- **Plug** for the light wood, mirrored: the V-bit cuts the plug's wall inside a cleared ring (a lip to saw or trim),
-  standing a glue gap above the pocket floor. Optionally cut out through the lip, with tabs.
-- **Surface**: after gluing, takes the plugs' backing off flush with the pocket board, with the fastest bit that fits.
-- Speeds and feeds from ncsender-feeds 0.3.0, with passes held to what the spindle can turn (Spindle power under
-  Finish, 2.2 kW unless changed).
-- Previews each cut on a model of its stock, checks for collisions, loads or saves all three programs.
+- **Type text** instead of opening a drawing: the editor from QuickLaser's Text tab (a font per selection, Letter
+  Height, bold, italic, underline, alignment, your own .ttf/.otf/.woff fonts kept in the browser). The letters are the
+  drawing, so they inlay as any drawing does. Reachable with a drawing open too.
+- **Make: Inlay | Sign.** A sign is one board: V-carved by width (no plug), single-line letters and a drawing's open
+  lines engraved, and letters set to Outline followed just inside their edge. Place the text with a 9-point origin and
+  X/Y offsets.
+- **V-bit angle:** with depth by width, the angle you pick is used even when its bit doesn't reach the full max depth.
+  It carves as deep as it reaches, and an end mill clears the floor. Before, a deep blank max (a third of the board)
+  could quietly switch to another angle.
+- The pocket and the plug always get the same V-bit and the same depth (rounding on the mirrored plug could tip a
+  borderline drawing to another bit).
+- G-code comments are wrapped to 79 characters and keep to plain ASCII.
 
-**Beta:** cut your first inlay in scrap. The spindle power figures are estimates not yet checked by a cut.
+**Beta:** cut your first inlay or sign in scrap. The spindle power figures are estimates not yet checked by a cut.

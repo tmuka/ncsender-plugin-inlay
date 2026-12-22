@@ -1,6 +1,6 @@
 {
   "name": "ncsender-plugin-inlay",
-  "version": "0.1.0-beta.1",
+  "version": "0.1.0-beta.2",
   "description": "ncSender inlays plugin: V-bit inlay (pocket and plug) programs from a 2D drawing",
   "type": "module",
   "private": true,
