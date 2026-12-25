@@ -18,7 +18,8 @@ V-bit inlays inside ncSender: one drawing, two programs.
   on a wide or portrait screen the settings sit in two columns, so there is less to scroll.
 - **Type text** instead of opening a drawing: the editor from QuickLaser's Text tab (font, Letter Height, bold,
   italic, underline, alignment, your own .ttf/.otf/.woff fonts kept in the browser). With nothing selected a change
-  applies to all the text; select words or letters to change only them. The letters are the
+  applies to all the text; select words or letters to change only them. **Center up and down** centers letters of
+  different heights on the tallest (a monogram), instead of standing them on one baseline. The letters are the
   drawing, so they inlay as any drawing does.
 - **Make: Inlay | Sign.** A sign is one board: V-carved by width (no plug), single-line letters and a drawing's open
   lines engraved, and letters set to Outline followed just inside their edge.

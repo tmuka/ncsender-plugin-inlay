@@ -4,6 +4,7 @@
 // and save the same delta: a Quill box, the font menu (each font in its own
 // face, your own fonts kept in this browser), Letter Height, bold, italic,
 // underline, alignment, and QuickLaser's Fill | Outline, here V-Carve | Outline.
+// Added: Center up and down (qlvalign, on a line as align is).
 // Changed for inlays: it is one element the dialog keeps across its redraws
 // (as the 3D view), the laser cards and Generate are left out, and what it
 // builds is a drawing's shapes (src/core/text.js) for inlays' own steps.
@@ -55,6 +56,7 @@ export class TextEditor {
       <div class="ncc-txt-toolbar">
         <span class="ncc-txt-group">${tool('bold', '<b>B</b>', 'Bold')}${tool('italic', '<i>I</i>', 'Italic')}${tool('underline', '<u>U</u>', 'Underline')}</span>
         <span class="ncc-txt-group">${tool('left', alignIcon('left'), 'Align left')}${tool('center', alignIcon('center'), 'Align centre')}${tool('right', alignIcon('right'), 'Align right')}</span>
+        <span class="ncc-txt-group">${tool('middle', '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h20" stroke-width="1.5" stroke-dasharray="2 3"/><path d="M4 16V8h3.5v8zM10.5 20V4h4v16zM17.5 16V8H21v8z"/></svg>', 'Center up and down: letters of different heights in a line are centered on the tallest, instead of standing on one baseline')}</span>
         <span class="ncc-txt-group">${tool('fill', 'V-Carve', 'Carve the letters: by width, as V-carving does (an inlay inlays them)')}${tool('outline', 'Outline', 'Follow the edge of each letter (a sign only)')}</span>
       </div>
       <div class="ncc-txt-editor"></div>
@@ -86,7 +88,6 @@ export class TextEditor {
       document.head.appendChild(style);
       if (quill) add(quill);
       if (ot) add(ot);
-      registerFormats();
     }).catch((err) => { shared.libs = null; throw err; }));
   }
 
@@ -248,8 +249,9 @@ export class TextEditor {
       .then(() => this.loadUserFonts())
       .then(() => Promise.all([this.loadFont(core.DEFAULTS.font), ...fontsIn(this.doc).map((id) => this.loadFont(id))]))
       .then(() => {
+        registerFormats(); // (each time: the page may have an older build's from before an update)
         const q = (this.quill = new window.Quill(this.q('.ncc-txt-editor'), {
-          formats: ['bold', 'italic', 'underline', 'align', 'qlfont', 'qlsize', 'qlstyle'],
+          formats: ['bold', 'italic', 'underline', 'align', 'qlvalign', 'qlfont', 'qlsize', 'qlstyle'],
           modules: { toolbar: false, history: { userOnly: true } },
           placeholder: 'Type your text\u2026',
         }));
@@ -311,7 +313,7 @@ export class TextEditor {
     if (range.length) q.format(name, value, 'user');
     else {
       const all = q.getLength();
-      if (name === 'align') q.formatLine(0, all, 'align', value, 'user');
+      if (name === 'align' || name === 'qlvalign') q.formatLine(0, all, name, value, 'user');
       else { if (all > 1) q.formatText(0, all, name, value, 'user'); q.format(name, value, 'user'); }
     }
     this.showFormat(name, value);
@@ -345,6 +347,7 @@ export class TextEditor {
     press('italic', format.italic === true);
     press('underline', format.underline === true);
     ['left', 'center', 'right'].forEach((a) => press(a, one(format.align, 'left') === a));
+    press('middle', format.qlvalign === 'middle');
     const single = !!info?.single;
     press('fill', !single && one(format.qlstyle, 'fill') === 'fill', single);
     press('outline', !single && format.qlstyle === 'outline', single);
@@ -386,6 +389,7 @@ export class TextEditor {
       if (id === 'add-font') return this.q('[data-txt-file]').click();
       if (['bold', 'italic', 'underline'].includes(id)) return this.applyFormat(id, b.getAttribute('aria-pressed') !== 'true');
       if (['left', 'center', 'right'].includes(id)) return this.applyFormat('align', id === 'left' ? false : id);
+      if (id === 'middle') return this.applyFormat('qlvalign', b.getAttribute('aria-pressed') === 'true' ? false : 'middle');
       if (id === 'fill' || id === 'outline') return this.applyFormat('qlstyle', id);
     });
     const size = this.q('[data-txt-size]');
@@ -426,14 +430,15 @@ function fontsIn(doc) {
 // after the dialog closes, so they use nothing from this opening of it.
 function registerFormats() {
   const Parchment = window.Quill.import('parchment');
-  const make = (name, show) => {
+  const make = (name, show, scope = Parchment.Scope.INLINE) => {
     const Format = class extends Parchment.Attributor {
       add(node, value) { if (!super.add(node, value)) return false; show(node, value); return true; }
       remove(node) { super.remove(node); show(node, null); }
     };
-    window.Quill.register({ [`formats/${name}`]: new Format(name, `data-${name}`, { scope: Parchment.Scope.INLINE }) }, true);
+    window.Quill.register({ [`formats/${name}`]: new Format(name, `data-${name}`, { scope }) }, true);
   };
   make('qlfont', (node, id) => { node.style.fontFamily = id ? `"qlt-${id}", ${/script/.test(id) ? 'cursive' : /serif/.test(id) ? 'serif' : 'sans-serif'}` : ''; });
   make('qlsize', (node, mm) => { node.style.fontSize = mm ? `${Math.max(13, Math.min(96, mm * 2.4))}px` : ''; });
+  make('qlvalign', () => {}, Parchment.Scope.BLOCK); // (shown by config.html's [data-qlvalign])
   make('qlstyle', (node, style) => { if (style) node.setAttribute('data-look', style); else node.removeAttribute('data-look'); });
 }
