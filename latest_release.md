@@ -1,14 +1,11 @@
-Fourth beta of **inlays**: a way to start over, whole single-line letters, and the V-bit you already have in.
+Fifth beta of **inlays**: see how big your drawing is and where it sits, and center letters of different heights.
 
-- **Start over** in the bar along the top, on every step: back to the start screen to make something new. What you
-  had open stays under Recent. On a narrow dialog the other steps show only their number.
-- **Single-line fonts in the editor:** letters drawn with a stroke twice (EMS Readability's T and Y, $, *, A, E, F,
-  g and more) no longer lose that stroke, and the joints no longer show small notches. Only the editor's picture
-  changed: the toolpaths were always whole.
-- **The V-bit in the spindle comes first.** When ncSender says a V-bit is loaded, a new job uses it for the pocket,
-  the plug and the surface (or the sign), and the angle shows its angle. Pick an angle or **Choose it for me** to
-  let inlays choose; a V-bit picked in Operations stays picked.
-- **Font menu** (from QuickLaser 0.14.0): font names show sooner, and the font box keeps its sample if the menu
-  closed before the fonts loaded.
+- **Rulers and size marks** on the drawing, for a file or typed text: rulers that count from X0 Y0 in your units (mm
+  or in), the stock's edge, X0 Y0 with its X and Y arrows, and the width and height of what is cut. In typed text,
+  picking another X0 Y0 moves the rulers with it. For an inlay they count from the pocket's X0 Y0 (the plug is cut
+  mirrored).
+- **Center up and down** in the text editor, beside left, center and right: letters of different heights in a line are
+  centered on the tallest instead of standing on one baseline. Made for monograms with a bigger middle letter.
+- README screenshots.
 
 **Beta:** cut your first inlay or sign in scrap. The spindle power figures are estimates not yet checked by a cut.
