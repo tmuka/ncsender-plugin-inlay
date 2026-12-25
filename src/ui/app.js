@@ -531,6 +531,7 @@ export function mountApp(root, host, engine) {
       if (step === 3) showOpsView();
       if (step === 4 && S.result) showPreview();
     }
+    paintDrawing();
     // After the viewer is in place, so the page is as tall as it was
     const body2 = root.querySelector('.ncc-body');
     if (body2 && bodyTop) body2.scrollTop = bodyTop;
@@ -579,7 +580,7 @@ export function mountApp(root, host, engine) {
           </div>
         </div>
         <div class="ncc-drawing" data-drawing>${a ? drawingSvg() : busyBox(S.loading || 'Reading…', 'position: static; flex: 1')}</div>
-        <div class="ncc-row-sub" style="margin: 0">${isSign(S.job) ? 'Closed shapes are V-carved, open lines engraved.' : 'Closed shapes are inlaid (a hole inside a shape stays wood). Open lines are left out.'}</div>
+        <div class="ncc-row-sub" style="margin: 0">${isSign(S.job) ? 'Closed shapes are V-carved, open lines engraved. The rulers count from X0 Y0.' : 'Closed shapes are inlaid (a hole inside a shape stays wood). Open lines are left out. The rulers count from the pocket\u2019s X0 Y0 (the plug is cut mirrored).'}</div>
       </div>
       <div class="ncc-col ncc-side" data-keep-scroll="cuts">
         ${a ? `<div class="ncc-side-a">${makeCard()}${isSign(S.job) ? sizeCard() : `${sectionCard()}${sizeCard()}`}</div><div class="ncc-side-b">${isSign(S.job) ? signCard() : inlayCard()}${planHints(true)}</div>` : ''}
@@ -677,21 +678,111 @@ export function mountApp(root, host, engine) {
 
   const legend = () => ['outside', 'inside', 'pocket', 'online', 'vcarve', 'off'].map((k) => `<span style="white-space: nowrap"><span class="ncc-swatch" style="background: ${CUT_COLORS[k]}"></span> ${esc(N.CUT_NAMES[k])}</span>`).join(' ');
 
-  // The inlay in one colour, holes showing through (even-odd); open lines dashed grey (left out)
+  // The drawing card's picture: its slot only. paintDrawing fills it once it is on the page, at the card's size in
+  // screen pixels, so the rulers' numbers stay a size you can read; drawn again when the card is resized.
   function drawingSvg() {
-    const a = S.a, [w, h] = a.size, pad = Math.max(w, h) * 0.03 + 1;
-    const stroke = Math.max(w, h) / 500;
-    const path = (pts, closed) => pts.map((p, k) => `${k ? 'L' : 'M'}${p[0].toFixed(3)} ${(h - p[1]).toFixed(3)}`).join('') + (closed ? 'Z' : '');
-    // (a sign engraves its open lines and follows its Outline shapes; an inlay leaves lines out and inlays every shape)
+    return `<svg class="ncc-rl" data-drawing-svg role="img" aria-label="The drawing, with rulers from X0 Y0 and its width and height"></svg>`;
+  }
+
+  // Where the drawing sits on the machine, in the drawing's mm: what is cut, the stock round it and X0 Y0. The
+  // pocket's and the sign's plans say exactly. Otherwise (the plug, which is mirrored; the surface; nothing planned
+  // yet) as the pocket would be: what's cut and the margin round it.
+  function drawingPlace() {
+    const a = S.a, j = S.job, sign = isSign(j);
+    let cut = { x0: 0, y0: 0, x1: a.size[0], y1: a.size[1] };
+    if (!sign) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      a.shapes.forEach((s, i) => { if (a.loops[i]) for (const [x, y] of s.pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } });
+      if (x1 > x0) cut = { x0, y0, x1, y1 };
+    }
+    const p = S.plan, part = p?.inlay?.part;
+    if (p?.stock && p.zero && (part === 'sign' || part === 'pocket')) return { cut, stock: p.stock, zero: p.zero };
+    const m = +j.inlay?.margin || 0;
+    const stock = { minX: cut.x0 - m, minY: cut.y0 - m, maxX: cut.x1 + m, maxY: cut.y1 + m };
+    return { cut, stock, zero: N.zeroPoint(stock, j.zero) };
+  }
+
+  // The inlay in one colour, holes showing through (even-odd); open lines dashed grey (left out). Round it, as
+  // QuickLaser's preview: rulers along the front and the left counting from X0 Y0 in the user's units, a faint grid,
+  // the stock's edge, X0 Y0 with its X and Y arrows, and the drawing's width and height.
+  let drawingRO = null;
+  function paintDrawing() {
+    const svg = root.querySelector('[data-drawing-svg]');
+    if (!svg || !S.a) return;
+    const W = svg.clientWidth, H = svg.clientHeight;
+    if (!W || !H) return;
+    if (!drawingRO && typeof ResizeObserver === 'function') drawingRO = new ResizeObserver(() => { const el = root.querySelector('[data-drawing-svg]'); if (el && el._at !== `${el.clientWidth}x${el.clientHeight}`) paintDrawing(); });
+    if (drawingRO && svg._at === undefined) { drawingRO.disconnect(); drawingRO.observe(svg); }
+    svg._at = `${W}x${H}`;
+    const a = S.a, { cut, stock, zero } = drawingPlace();
+    const f2 = (v) => (Math.round(v * 1000) / 1000).toString();
+    // From X0 Y0, Y up on the machine, down in the SVG
+    const X = (x) => x - zero.x, Y = (y) => -(y - zero.y);
+    const bx0 = Math.min(X(stock.minX), X(cut.x0), 0), bx1 = Math.max(X(stock.maxX), X(cut.x1), 0);
+    const by0 = Math.min(stock.minY, cut.y0, zero.y) - zero.y, by1 = Math.max(stock.maxY, cut.y1, zero.y) - zero.y;
+    // Room for the rulers (left 40 px, front 20 px) and the size marks (above and to the right); never less than
+    // 75 mm across, so a small drawing looks small
+    const left = 68, right = 44, top = 36, bottom = 46;
+    const px = Math.max((bx1 - bx0) / Math.max(W - left - right, 40), (by1 - by0) / Math.max(H - top - bottom, 40), 75 / W);
+    const vl = (bx0 + bx1) / 2 - (left + (W - left - right) / 2) * px;
+    const vt = -(by0 + by1) / 2 - (top + (H - top - bottom) / 2) * px;
+    const vr = vl + W * px, vb = vt + H * px;
+    svg.setAttribute('viewBox', [vl, vt, W * px, H * px].map(f2).join(' '));
+    // The drawing
     const sign = isSign(S.job), outl = (i) => sign && a.shapes[i].style === 'outline';
+    const path = (pts, closed) => pts.map((q, k) => `${k ? 'L' : 'M'}${f2(X(q[0]))} ${f2(Y(q[1]))}`).join('') + (closed ? 'Z' : '');
     const closed = a.shapes.map((s, i) => (a.loops[i] && !outl(i) ? path(s.pts, true) : '')).join('');
     const edges = a.shapes.map((s, i) => (a.loops[i] && outl(i) ? path(s.pts, true) : '')).join('');
     const open = a.shapes.map((s, i) => (a.loops[i] ? '' : path(s.pts, false))).join('');
-    return `<svg viewBox="${-pad} ${-pad} ${w + 2 * pad} ${h + 2 * pad}" preserveAspectRatio="xMidYMid meet" style="width: 100%; height: 100%; display: block">
-      <path d="${closed}" fill="${OP_COLORS.inlayv}" fill-opacity="0.22" fill-rule="evenodd" stroke="${OP_COLORS.inlayv}" stroke-width="${1.6 * stroke}" vector-effect="non-scaling-stroke"/>
-      ${edges ? `<path d="${edges}" fill="none" stroke="${OP_COLORS.online}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>` : ''}
-      ${open ? (sign ? `<path d="${open}" fill="none" stroke="${OP_COLORS.online}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>` : `<path d="${open}" fill="none" stroke="#8a94a3" stroke-width="${1.4 * stroke}" stroke-dasharray="${4 * stroke} ${3 * stroke}" vector-effect="non-scaling-stroke"/>`) : ''}
-    </svg>`;
+    const sw = (k) => f2(k * px);
+    const art = `<g class="ncc-rl-art"><path d="${closed}" fill="${OP_COLORS.inlayv}" fill-opacity="0.22" fill-rule="evenodd" stroke="${OP_COLORS.inlayv}" stroke-width="${sw(1.6)}"/>
+      ${edges ? `<path d="${edges}" fill="none" stroke="${OP_COLORS.online}" stroke-width="${sw(2)}" stroke-linejoin="round"/>` : ''}
+      ${open ? (sign ? `<path d="${open}" fill="none" stroke="${OP_COLORS.online}" stroke-width="${sw(2.5)}" stroke-linecap="round" stroke-linejoin="round"/>` : `<path d="${open}" fill="none" stroke="#8a94a3" stroke-width="${sw(1.4)}" stroke-dasharray="${sw(5)} ${sw(4)}"/>`) : ''}</g>`;
+    // The stock's edge
+    const st = `<rect class="ncc-rl-stock" x="${f2(X(stock.minX))}" y="${f2(Y(stock.maxY))}" width="${f2(stock.maxX - stock.minX)}" height="${f2(stock.maxY - stock.minY)}" stroke-width="${sw(1)}" stroke-dasharray="${sw(6)} ${sw(4)}"/>`;
+    // Rulers and grid, in the user's units: a major tick at least 56 px apart
+    const inch = S.units === 'in', unit = inch ? 25.4 : 1;
+    const steps = inch ? [0.25, 0.5, 1, 2, 5, 10, 20, 50, 100] : [5, 10, 20, 50, 100, 200, 500, 1000, 2000];
+    const step = steps.find((v) => (v * unit) / px >= 56) || steps[steps.length - 1];
+    const parts = inch ? 4 : 5, d = step / parts;
+    const strip = 20 * px, side = 40 * px, low = vb - strip, inner = vl + side;
+    let grid = '', ticks = '', nums = '';
+    const num = (x, y, anchor, text) => { nums += `<text class="ncc-rl-num" text-anchor="${anchor}" x="${f2(x)}" y="${f2(y)}" font-size="${f2(11 * px)}">${text}</text>`; };
+    const each = (from, to, put) => { for (let k = Math.ceil(from / (d * unit)); k * d * unit <= to; k++) put(k * d * unit, k % parts === 0, String(+(k * d).toFixed(3))); };
+    each(inner, vr, (x, major, text) => {
+      ticks += `M${f2(x)} ${f2(low)}v${f2((major ? 7 : 4) * px)}`;
+      if (!major) return;
+      grid += `M${f2(x)} ${f2(vt)}V${f2(low)}`;
+      num(x, vb - 4 * px, 'middle', text);
+    });
+    each(-low, -vt, (v, major, text) => {
+      ticks += `M${f2(inner)} ${f2(-v)}h${f2(-(major ? 7 : 4) * px)}`;
+      if (!major) return;
+      grid += `M${f2(inner)} ${f2(-v)}H${f2(vr)}`;
+      num(inner - 9 * px, -v + 4 * px, 'end', text);
+    });
+    const rulers = `<rect class="ncc-rl-ruler" x="${f2(vl)}" y="${f2(low)}" width="${f2(vr - vl)}" height="${f2(strip)}"/>
+      <rect class="ncc-rl-ruler" x="${f2(vl)}" y="${f2(vt)}" width="${f2(side)}" height="${f2(low - vt)}"/>
+      <path class="ncc-rl-tick" d="${ticks}" stroke-width="${sw(1)}"/>${nums}
+      <text class="ncc-rl-num ncc-rl-unit" x="${f2(vl + 6 * px)}" y="${f2(vb - 5 * px)}" font-size="${f2(11 * px)}">${inch ? 'in' : 'mm'}</text>`;
+    // X0 Y0: a line right across each way, the X and Y arrows and its name (on the stock's side of the point, off
+    // the rulers: a front-left zero has it above and to the right)
+    const zeroLabel = () => {
+      const right = (stock.minX + stock.maxX) / 2 >= zero.x - 1e-6, up = (stock.minY + stock.maxY) / 2 >= zero.y - 1e-6;
+      return `<text class="ncc-rl-label" text-anchor="${right ? 'start' : 'end'}" x="${f2((right ? 9 : -9) * px)}" y="${f2((up ? -9 : 20) * px)}" font-size="${f2(13 * px)}">X0 Y0</text>`;
+    };
+    // X0 Y0: a line right across each way, the X and Y arrows and its name
+    const zm = `<path class="ncc-rl-cross" d="M${f2(vl)} 0H${f2(vr)}M0 ${f2(vt)}V${f2(vb)}" stroke-width="${sw(1)}" stroke-dasharray="${sw(6)} ${sw(5)}"/>
+      <path class="ncc-rl-x" d="M0 0h${f2(30 * px)}" stroke-width="${sw(3)}"/><path class="ncc-rl-y" d="M0 0v${f2(-30 * px)}" stroke-width="${sw(3)}"/>
+      <circle class="ncc-rl-zero" r="${f2(5 * px)}" stroke-width="${sw(1.5)}"/>
+      ${zeroLabel()}`;
+    // How wide and how tall what's cut is
+    const x0 = X(cut.x0), x1 = X(cut.x1), yt = Y(cut.y1), yf = Y(cut.y0), over = yt - 8 * px, sideX = x1 + 8 * px;
+    const ln = (p, q, r, s) => `M${f2(p)} ${f2(q)}L${f2(r)} ${f2(s)}`;
+    const dims = `<path class="ncc-rl-dim" stroke-width="${sw(1)}" d="${ln(x0, over, x1, over)}${ln(x0, over - 4 * px, x0, over + 4 * px)}${ln(x1, over - 4 * px, x1, over + 4 * px)}${ln(sideX, yt, sideX, yf)}${ln(sideX - 4 * px, yt, sideX + 4 * px, yt)}${ln(sideX - 4 * px, yf, sideX + 4 * px, yf)}"/>
+      <text class="ncc-rl-label" text-anchor="middle" x="${f2((x0 + x1) / 2)}" y="${f2(over - 5 * px)}" font-size="${f2(13 * px)}">${esc(L(cut.x1 - cut.x0))}</text>
+      <text class="ncc-rl-label" text-anchor="middle" transform="translate(${f2(sideX + 15 * px)} ${f2((yt + yf) / 2)}) rotate(-90)" font-size="${f2(13 * px)}">${esc(L(cut.y1 - cut.y0))}</text>`;
+    svg.innerHTML = `<path class="ncc-rl-grid" d="${grid}" stroke-width="${sw(1)}"/>${st}${art}${zm}${rulers}${dims}`;
   }
 
   const depthText = (c) => (c.cut === 'off' ? '' : c.depth === null || c.depth === undefined ? ' · through' : ` · ${L(c.depth)} deep`);

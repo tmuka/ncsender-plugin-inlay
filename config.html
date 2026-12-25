@@ -258,8 +258,22 @@
   .ncc-recent-x:hover { color: var(--color-text-primary); background: var(--color-surface-muted); }
   .ncc-recent-x svg { width: 16px; height: 16px; }
   .ncc-recent-pick { max-width: 220px; }
-  .ncc-drawing { flex: 1; min-height: 260px; border-radius: 12px; background: var(--color-surface-muted); padding: 10px; display: flex; }
-  .ncc-drawing svg path:hover { stroke-width: 3px; }
+  .ncc-drawing { flex: 1; min-height: 260px; border-radius: 12px; background: var(--color-surface-muted); display: flex; overflow: hidden; }
+  /* The drawing with rulers from X0 Y0 (paintDrawing): sized by its card, never by what is drawn in it */
+  .ncc-drawing svg.ncc-rl { flex: 1 1 auto; min-width: 0; width: 100%; height: 100%; contain: size; display: block; font-family: system-ui, sans-serif; }
+  .ncc-rl .ncc-rl-art path:hover { stroke-width: 3px; vector-effect: non-scaling-stroke; }
+  .ncc-rl .ncc-rl-grid { fill: none; stroke: color-mix(in srgb, var(--color-text-primary) 9%, transparent); }
+  .ncc-rl .ncc-rl-stock { fill: color-mix(in srgb, var(--color-surface) 45%, transparent); stroke: color-mix(in srgb, var(--color-text-secondary) 70%, transparent); }
+  .ncc-rl .ncc-rl-ruler { fill: color-mix(in srgb, var(--color-surface) 88%, transparent); }
+  .ncc-rl .ncc-rl-tick { fill: none; stroke: var(--color-text-secondary); }
+  .ncc-rl .ncc-rl-num { fill: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+  .ncc-rl .ncc-rl-unit { font-weight: 700; }
+  .ncc-rl .ncc-rl-cross { fill: none; stroke: color-mix(in srgb, var(--color-text-secondary) 55%, transparent); }
+  .ncc-rl .ncc-rl-x { stroke: #e0352b; }
+  .ncc-rl .ncc-rl-y { stroke: #1f9d45; }
+  .ncc-rl .ncc-rl-zero { fill: var(--color-surface); stroke: var(--color-text-primary); }
+  .ncc-rl .ncc-rl-dim { fill: none; stroke: var(--color-text-primary); }
+  .ncc-rl .ncc-rl-label { fill: var(--color-text-primary); font-weight: 700; paint-order: stroke; stroke: var(--color-surface-muted); stroke-width: 0.25em; stroke-linejoin: round; }
   .ncc-decide { padding: 10px 0; border-top: 1px solid var(--color-border); display: flex; flex-direction: column; gap: 8px; }
   .ncc-decide:first-of-type { border-top: 0; padding-top: 2px; }
   .ncc-decide-name { font-size: 14px; display: flex; align-items: center; gap: 8px; }
@@ -424,7 +438,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-beta.4-mxz6c299';
+  var BUILD = '0.1.0-beta.4-my1jhumo';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.tmuka.ncinlay/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncc-root');
