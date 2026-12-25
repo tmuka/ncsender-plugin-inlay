@@ -416,6 +416,7 @@
   .ncc-txt-editor .ql-editor { min-height: 84px; max-height: 200px; overflow-y: auto; font-family: "qlt-roboto", sans-serif; font-size: 24px; line-height: 1.35; font-synthesis: style; }
   .ncc-txt-editor .ql-editor p { margin: 0 !important; line-height: 1.35 !important; }
   /* ncSender turns text selection off page-wide; keep it on in here */
+  .ncc-txt-editor .ql-editor [data-qlvalign="middle"] span { vertical-align: middle; }
   .ncc-txt-editor .ql-editor, .ncc-txt-editor .ql-editor * { -webkit-user-select: text; user-select: text; }
   .ncc-txt-editor .ql-editor.ql-blank::before { color: var(--color-text-secondary); font-style: normal; }
   .ncc-txt-editor .ql-editor [data-look="outline"] { -webkit-text-stroke: 1px currentColor; -webkit-text-fill-color: transparent; }
@@ -438,7 +439,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-beta.4-my1jhumo';
+  var BUILD = '0.1.0-beta.4-my2ei0u1';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.tmuka.ncinlay/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncc-root');

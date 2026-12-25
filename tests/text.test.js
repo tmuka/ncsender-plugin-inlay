@@ -52,6 +52,26 @@ test('text: turned 90 degrees, the text\'s box turns with it', () => {
   assert.ok(Math.abs((flat.x1 - flat.x0) - (up.y1 - up.y0)) < 0.01 && Math.abs((flat.y1 - flat.y0) - (up.x1 - up.x0)) < 0.01);
 });
 
+test('text: Center up and down centers letters of different heights on the tallest, by what is drawn', () => {
+  const ops = (valign, words) => [...words.map(([insert, qlsize, more]) => ({ insert, attributes: { qlfont: 'dancing-script', qlsize, ...more } })), { insert: '\n', attributes: valign ? { qlvalign: valign } : {} }];
+  const lay = (valign, words) => T.layout(T.paragraphsFromDelta(ops(valign, words)), getFont, {}).lines[0].glyphs.map((g) => {
+    const ys = g.paths.flat().map((p) => p.y);
+    return { y0: Math.min(...ys), y1: Math.max(...ys), mid: (Math.min(...ys) + Math.max(...ys)) / 2 };
+  });
+  const apb = [['A', '25.4'], ['P', '38.1'], ['B', '25.4']];
+  const [a0, p0, b0] = lay(null, apb), [a, p, b] = lay('middle', apb);
+  assert.ok(p0.mid - (Math.min(a0.y0, b0.y0) + Math.max(a0.y1, b0.y1)) / 2 > 4, 'on one baseline the small letters sit low');
+  assert.deepEqual(p, p0, 'the tallest stays where it was');
+  assert.ok(Math.abs((Math.min(a.y0, b.y0) + Math.max(a.y1, b.y1)) / 2 - p.mid) < 1e-6, 'the small ones are centered on it');
+  assert.ok(Math.abs((a.y0 - a0.y0) - (b.y0 - b0.y0)) < 1e-9, 'and keep one baseline between them');
+  // Its underline goes with it
+  const u = [['P', '38.1'], ['A', '25.4', { underline: true }]], u0 = lay(null, u), u1 = lay('middle', u);
+  assert.ok(Math.abs((u1[2].y0 - u0[2].y0) - (u1[1].y0 - u0[1].y0)) < 1e-9);
+  // One height: nothing moves. Spaces and an empty line draw nothing and do no harm
+  assert.deepEqual(lay('middle', [['Ag ', '20']]), lay(null, [['Ag ', '20']]));
+  assert.deepEqual(lay('middle', [['  ', '20']]), []);
+});
+
 test('text: overlapping script letters are one outline (they merge, not cancel); counters stay holes', () => {
   const a = drawing('loop', { qlfont: 'pacifico', qlsize: '20' });
   const S = N.inlayRegion(a);
