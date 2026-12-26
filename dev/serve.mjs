@@ -36,8 +36,8 @@ createServer((req, res) => {
     req.on('end', () => { prefs = JSON.parse(body); console.log('settings', body); json(res, { success: true }); });
     return;
   }
-  if (p === '/api/gcode-files') return json(res, { tree: [{ type: 'folder', path: 'ncCAM', children: [...saved.keys()].map((k) => ({ type: 'file', path: k })) }] });
-  if (p === '/api/gcode-files/file') { if (saved.has(url.searchParams.get('path'))) return json(res, {}); res.writeHead(404); return res.end(); }
+  if (p === '/api/gcode-files') return json(res, { tree: [{ type: 'folder', path: 'ncCAM', children: [] }, { type: 'folder', path: 'inlays', children: [...saved.keys()].map((k, i) => ({ type: 'file', path: k, uploadedAt: new Date(Date.now() - 1000 * (saved.size - i)).toISOString() })) }] });
+  if (p === '/api/gcode-files/file') { if (saved.has(url.searchParams.get('path'))) return json(res, { content: saved.get(url.searchParams.get('path')) }); res.writeHead(404); return res.end(); }
   if (p === '/api/gcode-files/load-temp' || p === '/api/gcode-files/file/save') {
     let body = '';
     req.on('data', (c) => (body += c));
@@ -45,7 +45,7 @@ createServer((req, res) => {
       const b = JSON.parse(body);
       mkdirSync('dist', { recursive: true });
       writeFileSync(`dist/${p.endsWith('save') ? 'saved' : 'loaded'}.nc`, b.content);
-      if (b.path) saved.set(b.path, true);
+      if (b.path) saved.set(b.path, b.content);
       console.log(p, b.filename || b.path, b.content.length, 'bytes');
       json(res, { success: true });
     });

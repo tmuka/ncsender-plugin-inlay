@@ -205,8 +205,8 @@ programs, as Pocket does today. Engrave and Outline with a tool other than the V
   it, as `replan` does. Layout itself (`text-core`) has no DOM, so it can move to the worker if the Pi needs it:
   the page sends the delta and the font bytes, the worker returns shapes. Fonts are cached per page.
 - **Saving**: the delta (words and formatting) and the Place settings go in the job (`job.text`), in the recent
-  record and in each program's header comment, as QuickLaser saves them. Reading them back from a program's header
-  waits for inlays' "re-open a pair from a file's comment block" (not built yet, see `PLAN.md`).
+  record and in each program, in the project it carries at its end (`src/core/saved.js`, see `PLAN.md`): opening the .nc
+  file brings the words back into the editor.
 
 ## 5. Order of work
 

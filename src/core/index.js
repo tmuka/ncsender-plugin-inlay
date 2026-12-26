@@ -10,6 +10,7 @@ export * from './plan2d.js';
 export * from './inlay.js';
 export * from './text.js';
 export * from './section.js';
+export * from './saved.js';
 export { partMesh2d } from './mesh2d.js';
 export * from './paths.js';
 export * from './gcode.js';

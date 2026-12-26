@@ -25,6 +25,11 @@ V-bit inlays inside ncSender: one drawing, two programs.
   lines engraved, and letters set to Outline followed just inside their edge.
 - Narrow places: as deep as each place's width lets the V-bit go (a V-carve), so thin strokes and sharp corners
   stay crisp; the V-bit clears what the end mill can't reach.
+- **V-bit tip width:** a real V-bit ends in a small flat, not a point. Enter how wide it is (the dialog says how to measure
+  it with one line in scrap) and the pocket and the plug are planned for it, so they still close. Kept for each bit.
+- **Programs open again:** each program carries its drawing (or text) and every setting, in comments at its end. Open the
+  .nc file, or pick it from File Manager on the start screen, in any browser, and change it or cut the other part. A font of
+  your own is not in the file: the browser that opens it needs the font too. A drawing over about 250 KB compressed is left out.
 - Speeds and feeds from [ncsender-feeds](https://github.com/tmuka/ncsender-feeds), with passes held to what your
   spindle can turn (Spindle power, 2.2 kW unless you change it).
 - Draws the pocket and the plug in section as you change the settings: depth, glue gap, surface gap, lip, V angle, and the cut-out.

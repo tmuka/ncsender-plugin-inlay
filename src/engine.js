@@ -4,6 +4,18 @@
 // Messages: { id, type, ...args } -> { id, ok, result | error }.
 import * as N from './core/index.js';
 
+// The project as the program keeps it (saved.js): its settings with the tools they mean, by name. The V-bit is kept as
+// picked, so the pair stays cut with one bit whatever is in the spindle when it is opened again.
+function savedLines(project, p, job, tools) {
+  const { vbitLoaded, vbitAuto, units, made, ...rest } = job;
+  const over = { ...rest.toolOverride };
+  const v = p.inlay?.usedVbit;
+  if (v != null) over.vbit = v;
+  const named = {};
+  for (const id of Object.values(over)) { const t = tools.find((x) => x.id === id); if (t) named[id] = { name: t.name, diameter: t.diameter }; }
+  return N.packSaved({ ...project, job: { ...rest, toolOverride: over }, tools: named, tip: tools.find((t) => t.id === v)?.tip || 0 });
+}
+
 export function createEngine() {
   let a = null; // analyze2d of the drawing as sized
 
@@ -22,7 +34,13 @@ export function createEngine() {
       const part = N.partMesh2d(p);
       if (paths) N.toolpaths(p);
       const seconds = paths ? N.runTime(p, timing) : 0;
-      const gcode = paths ? N.gcode(p, gcodeOptions) : '';
+      let gcode = '', kept = true;
+      if (paths) {
+        const { project, ...opts } = gcodeOptions || {};
+        const saved = project ? await savedLines(project, p, job, tools).catch(() => null) : null;
+        kept = !project || !!saved;
+        gcode = N.gcode(p, { ...opts, saved });
+      }
       // Rapids into material, checked here (a worker) and not on the page
       const collisions = paths ? N.simulate(p, N.HeightMap.cellFor(p.stock, 300 * 300)).collisions.map((c) => ({ op: c.op, at: c.at })) : [];
       // Moves go back packed: x, y, z, feed (0 for a rapid)
@@ -33,7 +51,7 @@ export function createEngine() {
         op.track = t;
         delete op.moves;
       }
-      return { plan: p, gcode, seconds, collisions, part };
+      return { plan: p, gcode, kept, seconds, collisions, part };
     },
   };
 

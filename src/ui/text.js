@@ -268,16 +268,28 @@ export class TextEditor {
   // The text to show (a saved one, reopened)
   setDoc(doc) {
     this.doc = doc;
-    if (this.quill) return Promise.all(fontsIn(doc).map((id) => this.loadFont(id))).then(() => { this.quill.setContents(doc || { ops: [] }, 'silent'); this.showFormat(); });
+    if (this.quill) return Promise.all(fontsIn(doc).map((id) => this.loadFont(id))).then(() => { if (this.doc !== doc) return; this.quill.setContents(doc || { ops: [] }, 'silent'); this.showFormat(); });
     return this.ready();
   }
   getDoc() { return this.quill ? this.quill.getContents() : this.doc; }
-  paragraphs() {
-    const ops = (this.getDoc()?.ops || []).map((op) => {
+  // The text with every size written out: where none is set it is the machine's default (mm or inches), which another
+  // machine's may not be
+  wholeDoc() {
+    return { ops: (this.getDoc()?.ops || []).map((op) => {
       if (typeof op.insert !== 'string' || op.attributes?.qlsize) return op;
       return { insert: op.insert, attributes: { qlsize: String(this.defaultCap()), ...op.attributes } };
-    });
-    return core.paragraphsFromDelta(ops);
+    }) };
+  }
+  paragraphs() { return core.paragraphsFromDelta(this.wholeDoc().ops); }
+  // The user's own fonts in the text, by id, with their names (kept with a saved project)
+  ownFonts() {
+    const out = {};
+    for (const id of fontsIn(this.getDoc())) if (shared.user[id]) out[id] = shared.user[id].name;
+    return out;
+  }
+  // The names of the fonts in the text that this browser doesn't have (names: as saved with the text)
+  lostFonts(names) {
+    return fontsIn(this.getDoc()).filter((id) => !core.fontInfo(id) && !shared.user[id]).map((id) => String(names?.[id] || id.replace(/^user-/, '')));
   }
   // The letters as a drawing's shapes (src/core/text.js), every font they use read first
   async build(opts) {
@@ -410,7 +422,8 @@ export class TextEditor {
         shared.user[id] = { name, data, font: core.outlineFont(parsed) };
         delete shared.samples[id];
         return this.face(id, data.slice(0), '400', 'normal').then(() => {
-          this.applyFormat('qlfont', id);
+          // (a font the text already names, missing here until now: its letters take it, the others stay)
+          if (fontsIn(this.getDoc()).includes(id)) { this.showFormat(); this.onChange(); } else this.applyFormat('qlfont', id);
           return this.fontStore('readwrite', (store) => { store.put({ id, name, data }); });
         });
       })).catch((err) => alert(`That font file could not be read: ${err.message}`)).then(() => { input.value = ''; });
