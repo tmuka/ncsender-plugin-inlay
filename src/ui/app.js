@@ -110,6 +110,8 @@ export function mountApp(root, host, engine) {
   // plugin's settings; 2.2, the common water-cooled spindle, until typed.
   const SPINDLE_KW = 2.2;
   const spindleKw = () => (prefs.spindleKw > 0 ? prefs.spindleKw : SPINDLE_KW);
+  // A V-bit's flat tip, mm across, by tool (the Tool Library has no field for it): kept in the plugin's settings
+  const applyTips = () => { for (const t of S.tools) if (t.kind === 'vbit' || t.kind === 'chamfer') t.tip = Math.max(0, +prefs.tips?.[t.id] || 0); };
   const savePrefs = async (patch) => {
     const next = { ...prefs, ...patch };
     try {
@@ -139,6 +141,9 @@ export function mountApp(root, host, engine) {
     raw: null, a: null, groups: [], sel: new Set(), info: null,
     // Where the drawing comes from: a file, or typed (Text: its settings, and the key it is kept under)
     source: 'file', text: null, textKey: null,
+    // Programs saved in File Manager's inlays folder (they open again), what to say about the one opened, and the
+    // fonts its text needs that this browser doesn't have
+    programs: [], openedFrom: '', openNotes: [], noFont: [],
   };
   const viewer = new Viewer();
   // The Text editor: one element kept across redraws, as the viewer is
@@ -188,6 +193,7 @@ export function mountApp(root, host, engine) {
     const sz = Number(settings?.safeZHeight);
     S.safeZ = Number.isFinite(sz) ? sz : null;
     S.tools = N.normalizeTools(Array.isArray(tools) ? tools : tools?.tools);
+    applyTips();
     S.numbering = N.makeNumbering(S.numbering, S.tools, S.slots, probe);
     const fs = fw?.settings || {};
     const val = (k) => { const v = parseFloat(fs[k]?.value); return Number.isFinite(v) && v > 0 ? v : null; };
@@ -211,6 +217,7 @@ export function mountApp(root, host, engine) {
     const inSpindle = Number(ms?.tool);
     S.loadedVbit = inSpindle > 0 ? S.tools.find((t) => (t.kind === 'vbit' || t.kind === 'chamfer') && t.angle > 0 && t.angle < 180 && Number(N.toolNumber(t, S.numbering)) === inSpindle) || null : null;
     render();
+    listPrograms();
     S.recent = await store.recent();
     if (S.recent.length && !S.a && !S.loading) openRecent(S.recent[0].key);
   })();
@@ -219,13 +226,21 @@ export function mountApp(root, host, engine) {
   // last: the saved drawing to open again ({ name, bytes, job, scale })
   // Each open supersedes the one before: an older one stops at its next step
   let loadSeq = 0;
-  const DRAWING = /\.(dxf|svg|pdf|ai)$/i;
+  const DRAWING = /\.(dxf|svg|pdf|ai)$/i, PROGRAM = /\.(nc|gcode|gco|gc|ngc|tap|cnc|txt)$/i;
+  // What couldn't be opened, and why. The project that was open stays: said over it too
+  function notOpened(why) {
+    if (!S.a) { S.error = why; return render(); }
+    S.error = ''; S.openNotes = [...S.openNotes.filter((x) => !x.failed), { bad: true, failed: true, text: `Not opened, so this is still ${S.source === 'text' ? 'your text' : S.fileName}. ${why}` }];
+    flash(`Not opened. ${why}`);
+  }
   async function openFile(file, last = null) {
     if (!file && !last) return;
     const seq = ++loadSeq, gone = () => seq !== loadSeq;
     const name = last ? last.name : file.name;
-    if (!DRAWING.test(name)) { S.error = /\.(step|stp|stl|3mf)$/i.test(name) ? 'That’s a 3D part: open it in ncCAM. inlays reads drawings: DXF, SVG, PDF or AI.' : 'Open a DXF, SVG, PDF or AI drawing.'; render(); return; }
-    S.fromRecent = !file; // a drawing kept in this browser, not read from the file just now
+    if (!last && PROGRAM.test(name)) return openProgram(name, () => file.text());
+    if (!DRAWING.test(name)) { const why = /\.(step|stp|stl|3mf)$/i.test(name) ? 'That’s a 3D part: open it in ncCAM. inlays reads drawings: DXF, SVG, PDF or AI.' : 'Open a DXF, SVG, PDF or AI drawing, or a program saved by inlays (.nc).'; return notOpened(why); }
+    S.fromRecent = !file && !last?.from; // a drawing kept in this browser, not read from the file just now
+    S.openedFrom = last?.from || ''; S.openNotes = last?.notes || []; S.noFont = [];
     S.source = 'file'; S.text = null; S.textKey = null;
     ++planSeq; S.planning = false; S.bytes = null; S.partKey = null; // (a plan still running for the last drawing or text is dropped, and saves nothing under its key)
     S.fileName = name; S.loading = `Reading ${name}…`; S.error = ''; S.plan = null; S.result = null; S.a = null; S.part = null; S.sel = new Set();
@@ -267,6 +282,82 @@ export function mountApp(root, host, engine) {
     S.loading = '';
     render();
   }
+
+  // A program inlays saved opens as the project it was made from (core/saved.js): the drawing or the words, and every
+  // setting. read(): its text.
+  async function openProgram(name, read) {
+    const seq = ++loadSeq, gone = () => seq !== loadSeq;
+    S.loading = `Opening ${name}\u2026`; S.error = ''; render();
+    try {
+      const rec = await N.openSaved(await read());
+      if (gone()) return;
+      if (!rec) throw new Error(`${name} has no inlays project in it. Programs saved by inlays 0.1.0-beta.6 or later open here; for an older one, open its drawing.`);
+      const notes = [], over = rec.job.toolOverride && typeof rec.job.toolOverride === 'object' ? rec.job.toolOverride : {};
+      // A tool is kept by its number in the Tool Library: on another machine that may be another tool
+      const lost = [];
+      for (const [role, id] of Object.entries(over)) {
+        const was = rec.tools[id], t = S.tools.find((x) => x.id === id);
+        const fits = t && (role !== 'vbit' || ((t.kind === 'vbit' || t.kind === 'chamfer') && t.angle > 0));
+        if (fits && was && was.name === t.name && Math.abs(was.diameter - t.diameter) < 0.01) continue;
+        delete over[role];
+        lost.push({ role, name: was?.name || `tool ${id}` });
+      }
+      rec.job.toolOverride = over;
+      const v = lost.find((x) => x.role === 'vbit'), others = lost.filter((x) => x.role !== 'vbit').map((x) => x.name);
+      // (the V-bit it was cut with, and its tip then: said by madeNote as long as this one differs)
+      const bit = v ? null : S.tools.find((t) => t.id === over.vbit);
+      rec.job.made = v ? { name: v.name } : bit ? { id: bit.id, name: bit.name, tip: rec.tip } : null;
+      if (others.length) notes.push({ text: `Not in this Tool Library, so picked again: ${[...new Set(others)].join(', ')}.` });
+      const kept = { ...rec, from: name, notes };
+      S.loading = '';
+      if (rec.text) {
+        const bytes = new TextEncoder().encode(JSON.stringify(rec.text)).buffer;
+        return await openText({ ...kept, key: `text:${store.partKey('saved', bytes)}` }); // (the same program opened twice is one text in Recent)
+      }
+      if (!rec.bytes) throw new Error(`${name} has settings in it but no drawing.`);
+      return await openFile(null, kept);
+    } catch (e) {
+      if (gone()) return;
+      S.loading = '';
+      notOpened(e.message || String(e));
+    }
+  }
+  // A project opened from a program: one part may be cut already, with the V-bit it was made with. Another bit, or
+  // another tip width, and the other part won't fit it
+  function madeNote() {
+    const m = S.job?.made, sign = isSign(S.job);
+    if (!m) return '';
+    const fine = (v) => L(v, imperial() ? 3 : 2), used = S.plan?.inlay?.usedVbit, bit = S.tools.find((t) => t.id === used);
+    if (m.id == null) return `It was made with ${m.name}, which isn\u2019t in this Tool Library${bit ? `: ${bit.name} is used now` : ''}.${sign ? '' : ' If one part is already cut, the other won\u2019t fit it unless it is cut with the same V-bit.'}`;
+    if (sign || !bit) return '';
+    if (bit.id !== m.id) return `It was made with ${m.name}; ${bit.name} is used now. If one part is already cut, the other won\u2019t fit it unless it is cut with the same V-bit.`;
+    if (Math.abs((bit.tip || 0) - (m.tip || 0)) > 0.005) return `It was made for a ${fine(m.tip || 0)} tip on ${bit.name}; the tip width is now ${fine(bit.tip || 0)}. If one part is already cut, set it back before cutting the other.`;
+    return '';
+  }
+  // The programs in File Manager's inlays folder, newest first
+  async function listPrograms() {
+    try {
+      const tree = (await api.get('/api/gcode-files'))?.tree || [];
+      const folder = tree.find((e) => e.type === 'folder' && e.path === 'inlays');
+      const out = [];
+      const walk = (list) => { for (const e of list || []) { if (e.type === 'folder') walk(e.children); else if (PROGRAM.test(e.path)) out.push(e); } };
+      walk(folder?.children);
+      const at = (e) => Date.parse(e.uploadedAt) || 0;
+      S.programs = out.sort((x, y) => at(y) - at(x)).slice(0, 100);
+    } catch { S.programs = []; }
+    if (S.step === 1) render();
+  }
+  const openFromManager = (path) => openProgram(path.replace(/^.*\//, ''), async () => {
+    const r = await api.get(`/api/gcode-files/file?path=${encodeURIComponent(path)}`);
+    return String(r?.content ?? '');
+  });
+  // The project, for the program to carry (the engine adds the settings it planned with)
+  const projectOf = () => ({ name: S.fileName, scale: S.scale || 1, orient: S.orient, ...(S.source === 'text' ? { text: { ...S.text, doc: textEd.wholeDoc(), fonts: { ...S.text.fonts, ...textEd.ownFonts() } } } : { bytes: S.bytes }) });
+  // Text set in a font this browser doesn't have would be cut in another one: a problem to fix first
+  const withFonts = (plan) => {
+    if (S.source === 'text' && S.noFont.length && plan) plan.warnings.unshift({ kind: 'notool', text: `This text uses ${S.noFont.map((f) => `\u201c${f}\u201d`).join(' and ')}, a font that isn\u2019t in this browser, so it is shown in ${N.textCore.fontInfo(N.textCore.DEFAULTS.font).name}. Add the font file with Add font\u2026, or pick another font.` });
+    return plan;
+  };
 
   // The drawing at S.scale: analysed here (to draw and choose) and in the
   // engine (to plan). keep: a job to keep (reopened, or resized)
@@ -321,16 +412,18 @@ export function mountApp(root, host, engine) {
   // ---------- Text ----------
   // A new text, or one kept in this browser (kept: its record and key)
   async function openText(kept = null) {
-    ++loadSeq; ++planSeq; S.planning = false; // (a drawing still being read, or a plan still running, is dropped)
+    const seq = ++loadSeq; ++planSeq; S.planning = false; // (a drawing still being read, or a plan still running, is dropped)
     S.source = 'text'; S.error = ''; S.fromRecent = false; S.loading = '';
+    S.openedFrom = kept?.from || ''; S.openNotes = kept?.notes || []; S.noFont = [];
     S.text = { ...TEXT_DEFAULTS, ...kept?.text };
     S.textKey = kept?.key || `text:${Date.now().toString(36)}`;
     S.a = null; S.raw = null; S.plan = null; S.part = null; S.result = null; S.sel = new Set(); S.step = 1; S.maxStep = 1;
     S.job = kept?.job || null; S.bytes = null; S.partKey = S.textKey;
     S.fileName = kept?.name || 'Text';
     render();
-    try { await textEd.setDoc(S.text.doc); } catch (e) { S.error = e.message || String(e); render(); return; }
-    buildText();
+    clearTimeout(textTimer); ++textSeq; // (letters still being set out for the text before)
+    try { await textEd.setDoc(S.text.doc); } catch (e) { if (seq !== loadSeq) return; S.error = e.message || String(e); render(); return; }
+    if (seq === loadSeq) buildText(); // (another text, drawing or program opened since)
   }
   // Typing: the letters are set out again a moment after the last key
   let textTimer = null, textSeq = 0;
@@ -342,6 +435,7 @@ export function mountApp(root, host, engine) {
     try { r = await textEd.build({ lineSpacing: t.lineSpacing, letterSpacing: t.letterSpacing, angle: t.angle }); } catch (e) { S.error = e.message || String(e); render(); return; }
     if (seq !== textSeq || S.source !== 'text') return;
     t.doc = textEd.getDoc();
+    S.noFont = textEd.lostFonts(t.fonts);
     S.error = '';
     S.fileName = `${N.textName(t.doc?.ops) || 'Text'}.text`;
     S.info = { units: 'mm', notes: r.missing.length ? `No font here has ${r.missing.join(' ')}: left out.` : '' };
@@ -377,13 +471,13 @@ export function mountApp(root, host, engine) {
     try {
       const r = await engine('plan', {
         tools: S.tools, job: { ...S.job, units: S.units }, limits: S.limits, paths,
-        gcodeOptions: { name: S.fileName, numbering: S.numbering, safeZHeightMm: S.safeZ, safeZCommand: S.safeZCommand },
+        gcodeOptions: { name: S.fileName, project: paths ? projectOf() : null, numbering: S.numbering, safeZHeightMm: S.safeZ, safeZCommand: S.safeZCommand },
         timing: { maxRapid: S.maxRapid || 5000 },
       });
       if (seq !== planSeq) return;
       // How long this took here: a small computer gets a note when it's slow
       S.slow = slowNote(performance.now() - started, paths) ?? (paths ? null : S.slow);
-      S.plan = r.plan;
+      S.plan = withFonts(r.plan);
       S.part = r.part;
       remember();
       if (paths) { S.result = r; S.simChecks = null; }
@@ -471,6 +565,7 @@ export function mountApp(root, host, engine) {
     if (el.dataset.tabcount !== undefined) return { step: 1, min: 1, max: 12 };
     if (el.dataset.tabsize) return imp ? { step: 0.02, min: 0.02, max: 0.4 } : { step: 0.5, min: 0.5, max: 10 };
     if (el.dataset.chamfersize !== undefined) return imp ? { step: 0.02, min: 0.02, max: 0.236 } : { step: 0.5, min: 0.5, max: 6 };
+    if (el.dataset.tip !== undefined) return imp ? { step: 0.002, min: 0, max: 0.1 } : { step: 0.05, min: 0, max: 2.5 };
     if (el.dataset.zeroOff) return { step: imp ? 0.0625 : 1, min: imp ? -40 : -1000, max: imp ? 40 : 1000 };
     return { step: imp ? 0.0625 : 1, min: 0 };
   };
@@ -561,7 +656,7 @@ export function mountApp(root, host, engine) {
   // ---------- step 1 ----------
   // The drawing flat, each shape in its cut's colour; the decisions beside it
   const CUT_COLORS = { outside: OP_COLORS.cutout, inside: OP_COLORS.inside, pocket: OP_COLORS.pocket, online: OP_COLORS.online, vcarve: OP_COLORS.vcarve, off: '#8a94a3' };
-  const ACCEPT = '.dxf,.svg,.pdf,.ai,.DXF,.SVG,.PDF,.AI';
+  const ACCEPT = '.dxf,.svg,.pdf,.ai,.nc,.DXF,.SVG,.PDF,.AI,.NC';
   function stepDrawing() {
     if (S.source === 'text') return stepTyped();
     if (!S.a && !S.loading) return startScreen();
@@ -573,6 +668,7 @@ export function mountApp(root, host, engine) {
             <div class="ncc-drop-icon" style="width: 38px; height: 38px; border-radius: 10px">${ICONS.part}</div>
             <div style="min-width: 0"><div class="ncc-file-name">${esc(S.fileName)}</div>
             <div class="ncc-file-sub ncc-mono">${a ? `${n(a.size[0])} × ${L(a.size[1])} · ${a.shapes.length} shape${a.shapes.length === 1 ? '' : 's'}` : '&nbsp;'}</div>
+            ${S.openedFrom && a ? `<div class="ncc-file-sub">Opened from ${esc(S.openedFrom)}</div>` : ''}
             ${S.fromRecent && a ? '<div class="ncc-file-sub">The copy kept in this browser: open the file again (or drop it here) to pick up edits.</div>' : ''}</div>
           </div>
           <div style="display: flex; gap: 8px; align-items: center">
@@ -603,11 +699,13 @@ export function mountApp(root, host, engine) {
         <div class="ncc-start-group"><div class="ncc-start-h">2 · Start from</div>
         <div class="ncc-choices">
           <button type="button" class="ncc-choice" data-act="text-new">${PIC.text}<span class="ncc-choice-t">Type text</span><span class="ncc-choice-s">Type words and pick fonts. With nothing selected a change applies to all the text; select words or letters to change only them.</span></button>
-          <button type="button" class="ncc-choice" data-act="open-file">${PIC.drawing}<span class="ncc-choice-t">Open a drawing</span><span class="ncc-choice-s">A DXF, SVG, PDF or AI file from Fusion, Inkscape, Illustrator, LibreCAD or QCAD, or drop it anywhere here.</span></button><input type="file" accept="${ACCEPT}" data-file hidden>
+          <button type="button" class="ncc-choice" data-act="open-file">${PIC.drawing}<span class="ncc-choice-t">Open a drawing</span><span class="ncc-choice-s">A DXF, SVG, PDF or AI file from Fusion, Inkscape, Illustrator, LibreCAD or QCAD, or drop it anywhere here. A program saved by inlays (.nc) opens too, as it was.</span></button><input type="file" accept="${ACCEPT}" data-file hidden>
         </div></div></div>
         ${S.error ? `<div class="ncc-hint bad" style="max-width: 760px">${ICONS.warn}<span>${esc(S.error)}</span></div>` : ''}
         ${recent.length ? `<div class="ncc-recent"><div class="ncc-recent-h">Or pick up where you left off <span>kept in this browser</span></div>
           ${recent.map((r) => `<div class="ncc-recent-row"><button class="ncc-recent-open" type="button" data-recent-open="${esc(r.key)}"><span class="ncc-file-name">${esc(r.name)}</span><span class="ncc-file-sub">${when(r.savedAt)}</span></button><button class="ncc-recent-x" type="button" data-forget="${esc(r.key)}" aria-label="Forget ${esc(r.name)}" title="Forget">${ICONS.close}</button></div>`).join('')}</div>` : ''}
+        ${S.programs.length ? `<div class="ncc-recent"><div class="ncc-recent-h">Or change a program you saved <span>from File Manager \u203a inlays</span></div>
+          <select class="ncc-select" data-program aria-label="Open a saved program" ${S.loading ? 'disabled' : ''}><option value="">Open a saved program\u2026</option>${S.programs.map((p) => `<option value="${esc(p.path)}">${esc(p.path.replace(/^inlays\//, ''))}${p.uploadedAt ? ` \u00b7 ${when(Date.parse(p.uploadedAt))}` : ''}</option>`).join('')}</select></div>` : ''}
         ${S.tools.length ? '' : `<div class="ncc-hint" style="max-width: 760px">${ICONS.info}<span>Your Tool Library is empty. Add your V-bits and end mills in Settings → Tool Library so inlays can pick them.</span></div>`}
       </div>`;
   }
@@ -620,7 +718,7 @@ export function mountApp(root, host, engine) {
       <div class="ncc-card ncc-viewcard ncc-grow ncc-txt-card">
         <div class="ncc-file">
           <div style="min-width: 0"><div class="ncc-file-name">Text</div>
-            <div class="ncc-file-sub ncc-mono">${a ? `${n(a.size[0])} \u00d7 ${L(a.size[1])}` : '&nbsp;'}</div></div>
+            <div class="ncc-file-sub ncc-mono">${a ? `${n(a.size[0])} \u00d7 ${L(a.size[1])}` : '&nbsp;'}</div>${S.openedFrom ? `<div class="ncc-file-sub">Opened from ${esc(S.openedFrom)}</div>` : ''}</div>
           <div style="display: flex; gap: 8px; align-items: center">${pick}</div>
         </div>
         <div data-text-editor></div>
@@ -662,7 +760,7 @@ export function mountApp(root, host, engine) {
     const i = S.job.inlay, g = i.sign, p = S.plan?.inlay;
     const field = (key, label, sub, blank = false, placeholder = '') => `<div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">${label}</div><div class="ncc-row-sub">${sub}</div></div><input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="${label} (${S.units})" data-inlay="sign.${key}" ${blank ? 'data-blank-ok' : ''} value="${g[key] > 0 ? fmt(g[key]) : ''}" placeholder="${placeholder}"></div>`;
     const mats = `<select class="ncc-select" data-inlay-mat="sign" aria-label="Wood for the sign">${Object.entries(N.MATERIALS).map(([k, m]) => `<option value="${k}" ${g.material === k ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>`;
-    const auto = p?.dmax, need = p && p.d < p.dmax - 1e-6 ? ` This one needs only ${L(p.d)}: no place is wider.` : '';
+    const auto = p?.dmax, need = p && p.d < p.dmax - 1e-6 ? ` This one needs only ${L(p.deep)}: no place is wider.` : '';
     const line = S.plan?.ops?.find((o) => o.role === 'line');
     const v = S.plan?.ops?.find((o) => o.role === 'vbit');
     return `<div class="ncc-card">
@@ -673,6 +771,7 @@ export function mountApp(root, host, engine) {
         ${field('lineDepth', 'Line depth', `How deep engraved lines and outlines go${line ? `: ${esc(line.tool.name)}, ${L(line.width)} wide` : ''}.`)}
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">V-bit angle</div><div class="ncc-row-sub">${v ? `Using ${esc(v.tool.name)} (${Math.round(v.tool.angle)}\u00b0). A sharper bit carves deeper for the same width.` : 'The nearest in your Tool Library.'}</div></div>
           <div class="ncc-seg" role="group" aria-label="V-bit angle">${[30, 60, 90].map((x) => `<button type="button" class="${i.angle === x ? 'sel' : ''}" data-inlay-angle="${x}">${x}\u00b0</button>`).join('')}</div></div>
+        ${tipField()}
       </div>`;
   }
 
@@ -877,6 +976,20 @@ export function mountApp(root, host, engine) {
     return `Using ${esc(op.tool.name)} (${Math.round(op.tool.angle)}\u00b0)${Math.round(op.tool.angle) === asked || op.tool.angleGuessed ? '' : `: no ${asked}\u00b0 bit in your Tool Library${S.job.inlay.depthBy === 'fixed' ? ' reaches the depth' : ''}`}. Both parts use it.${guess}`;
   };
 
+  // The V-bit's flat tip: its walls are the same, but it can't reach a point, so both parts are planned for it
+  // (a sign's lines can have a V-bit of their own)
+  function tipField() {
+    const line = S.plan?.ops?.find((o) => o.role === 'line')?.tool;
+    return [...new Set([S.plan?.inlay?.usedVbit, line?.angle > 0 && (line.kind === 'vbit' || line.kind === 'chamfer') ? line.id : null])].map(tipFieldOf).join('');
+  }
+  function tipFieldOf(id) {
+    const t = id != null ? S.tools.find((x) => x.id === id) : null;
+    if (!t) return '';
+    const run = imperial() ? 1.27 : 1, wide = 2 * run * Math.tan((t.angle * Math.PI) / 360), h = S.plan.inlay.h || 0, fine = (v) => L(v, imperial() ? 3 : 2);
+    const what = t.tip > 0 ? `Planned for: ${isSign(S.job) ? 'the walls and the letters\u2019 width stay true, and points narrower than the tip come out round' : 'the pocket\u2019s grooves stop ' + fine(h) + ' short of a point, and the plug\u2019s ridges are cut to match'}.` : 'Blank: a perfect point. Real bits end in a small flat, which cuts everything a little wide' + (isSign(S.job) ? '.' : ' and leaves a line round the plug.');
+    return `<div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">V-bit tip width</div><div class="ncc-row-sub">The flat at the point of ${esc(t.name)}. ${what} To measure it: cut a straight line ${L(run)} deep in scrap. A perfect point leaves it ${fine(wide)} wide at the top: enter how much wider yours is.</div></div><input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="V-bit tip width (${S.units})" data-tip="${esc(id)}" data-blank-ok value="${t.tip > 0 ? fmt(t.tip) : ''}" placeholder="0"></div>`;
+  }
+
   // The settings as a drawing, redrawn as they change (while typing, before the value is committed)
   const sectionK = (inlay) => S.plan?.inlay?.k ?? Math.tan(((inlay.angle || 60) * Math.PI) / 360);
   // (by width, the section shows the deepest the pocket goes)
@@ -912,6 +1025,7 @@ export function mountApp(root, host, engine) {
           <div class="ncc-seg" role="group" aria-label="Cut the plug out">${[['off', 'No'], ['free', 'Cut out'], ['tabs', 'With tabs']].map(([v, l]) => `<button type="button" class="${i.cutout === v ? 'sel' : ''}" data-inlay-cutout="${v}">${l}</button>`).join('')}</div></div>
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">V-bit angle</div><div class="ncc-row-sub">${vbitNote()}</div></div>
           <div class="ncc-seg" role="group" aria-label="V-bit angle">${[30, 60, 90].map((v) => `<button type="button" class="${i.angle === v ? 'sel' : ''}" data-inlay-angle="${v}">${v}\u00b0</button>`).join('')}</div></div>
+        ${tipField()}
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Two end mills</div><div class="ncc-row-sub">${twoBitsNote(i.twoBits || 'auto')}</div></div>
           <div class="ncc-seg" role="group" aria-label="Two end mills">${[['auto', 'Auto'], ['on', 'Yes'], ['off', 'No']].map(([v, l]) => `<button type="button" class="${(i.twoBits || 'auto') === v ? 'sel' : ''}" data-inlay-twobits="${v}">${l}</button>`).join('')}</div></div>
       </div>
@@ -956,7 +1070,7 @@ export function mountApp(root, host, engine) {
   // A V-carve's max depth: blank for the plan's own (from the boards and the bit), shown as the placeholder
   function maxDepthField(i) {
     const p = S.plan?.inlay, auto = p?.dmax;
-    const deepest = p && p.byWidth && p.d < p.dmax - 1e-6 ? ` This drawing needs only ${L(p.d)}: no place is wider.` : '';
+    const deepest = p && p.byWidth && p.d < p.dmax - 1e-6 ? ` This drawing needs only ${L(p.deep)}: no place is wider.` : '';
     const sub = i.maxDepth > 0 ? `The deepest a V-carve goes. Blank: a third of the pocket board, or as far as the V-bit reaches.${deepest}` : `Blank: a third of the pocket board, or as far as the V-bit reaches${auto ? `: ${L(auto)}` : ''}.${deepest}`;
     return `<div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Max depth</div><div class="ncc-row-sub">${sub}</div></div><input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="Max depth (${S.units})" data-inlay="maxDepth" data-blank-ok value="${i.maxDepth > 0 ? fmt(i.maxDepth) : ''}" placeholder="${auto ? fmt(auto) : 'auto'}"></div>`;
   }
@@ -978,8 +1092,10 @@ export function mountApp(root, host, engine) {
 
   function planHints() {
     const slow = S.slow ? `<div class="ncc-hint">${ICONS.info}<span>${esc(S.slow)}</span></div>` : '';
-    if (!S.plan) return slow;
-    return slow + S.plan.warnings.map((x) => `<div class="ncc-hint ${x.kind === 'notool' ? 'bad' : ''}">${x.kind === 'notool' ? ICONS.warn : ICONS.info}<span>${esc(x.text)}${x.kind === 'lip' ? ` <button type="button" class="ncc-link" data-lip="${x.pad}">Use it</button>` : x.kind === 'twobits' ? ` <button type="button" class="ncc-link" data-inlay-twobits="on">Use it</button>` : ''}</span></div>`).join('');
+    const made = madeNote();
+    const opened = [...S.openNotes, ...(made ? [{ bad: true, text: made }] : [])].map((x) => `<div class="ncc-hint ${x.bad ? 'bad' : ''}">${x.bad ? ICONS.warn : ICONS.info}<span>${esc(x.text)}</span></div>`).join('');
+    if (!S.plan) return slow + opened;
+    return slow + opened + S.plan.warnings.map((x) => `<div class="ncc-hint ${x.kind === 'notool' ? 'bad' : ''}">${x.kind === 'notool' ? ICONS.warn : ICONS.info}<span>${esc(x.text)}${x.kind === 'lip' ? ` <button type="button" class="ncc-link" data-lip="${x.pad}">Use it</button>` : x.kind === 'twobits' ? ` <button type="button" class="ncc-link" data-inlay-twobits="on">Use it</button>` : ''}</span></div>`).join('');
   }
 
   let shownPart = null;
@@ -1161,6 +1277,7 @@ export function mountApp(root, host, engine) {
           <div class="ncc-mono ncc-row-sub" style="margin: 0">${esc(programName())}${r ? ` · ${(r.gcode.split('\n').length - 1).toLocaleString()} lines` : ''}</div>
           <div class="ncc-row" title="Also save each program you load to File Manager › inlays"><div class="ncc-row-text"><div class="ncc-row-title">Save to File Manager</div><div class="ncc-row-sub">${S.saveToFm ? 'Load into ncSender also saves it in inlays.' : 'Off: only loaded.'}</div></div><button class="ncc-toggle" type="button" role="switch" aria-checked="${!!S.saveToFm}" aria-label="Save to File Manager" data-toggle="savefm"></button></div>
           <button class="ncc-btn muted" type="button" data-act="save-both" ${S.result ? '' : 'disabled'}>${isSign(S.job) ? 'Save it to File Manager' : 'Save all three programs to File Manager'}</button>
+          ${r ? `<div class="ncc-row-sub" style="margin: 0">${r.kept ? 'The program carries its drawing and settings: open the .nc file in inlays to change it later, on any computer.' : 'This drawing is too big for the program to carry, so the .nc file can\u2019t be opened in inlays again: keep the drawing.'}</div>` : ''}
         </div>
       </div>`;
   }
@@ -1488,7 +1605,7 @@ export function mountApp(root, host, engine) {
     render();
   };
 
-  const changed = () => { S.maxStep = Math.min(S.maxStep, Math.max(S.step, 3)); S.result = null; replan(false); };
+  const changed = () => { S.openNotes = S.openNotes.filter((x) => !x.failed); S.maxStep = Math.min(S.maxStep, Math.max(S.step, 3)); S.result = null; replan(false); };
 
   // The section drawing, as QuickCut's previews: a click on a value goes to the setting it is typed in (an
   // enlarged drawing closes first); a click on a blank spot, or the corner button, enlarges it over the dialog
@@ -1565,7 +1682,7 @@ export function mountApp(root, host, engine) {
     if (d.act === 'save-both') return saveBoth(t);
     if (d.act === 'text-new') return openText();
     if (d.act === 'open-file') return root.querySelector('[data-file]')?.click();
-    if (d.act === 'start' || d.act === 'text-close') { ++loadSeq; ++textSeq; ++planSeq; S.planning = false; S.loading = ''; S.source = 'file'; S.text = null; S.textKey = null; S.job = null; S.a = null; S.raw = null; S.plan = null; S.part = null; S.result = null; S.simChecks = null; S.fileName = ''; S.bytes = null; S.partKey = null; S.error = ''; S.fromRecent = false; S.sel = new Set(); S.step = 1; S.maxStep = 1; return render(); }
+    if (d.act === 'start' || d.act === 'text-close') { ++loadSeq; S.openedFrom = ''; S.openNotes = []; S.noFont = []; listPrograms(); ++textSeq; ++planSeq; S.planning = false; S.loading = ''; S.source = 'file'; S.text = null; S.textKey = null; S.job = null; S.a = null; S.raw = null; S.plan = null; S.part = null; S.result = null; S.simChecks = null; S.fileName = ''; S.bytes = null; S.partKey = null; S.error = ''; S.fromRecent = false; S.sel = new Set(); S.step = 1; S.maxStep = 1; return render(); }
     // Inlay | Sign: kept for next time; on the start screen (no job yet) only the choice changes
     if (d.make) {
       const m = d.make === 'sign' ? 'sign' : 'inlay';
@@ -1669,6 +1786,17 @@ export function mountApp(root, host, engine) {
     }
     if (t.matches('[data-file]')) { const f = t.files[0]; t.value = ''; return openFile(f); } // cleared, so the same file picked again still fires
     if (t.matches('[data-recent]')) return t.value && openRecent(t.value);
+    if (t.matches('[data-program]')) return t.value && openFromManager(t.value);
+    // A V-bit's flat tip (blank or 0: a perfect point): the tool's own, for every drawing
+    if (t.dataset.tip !== undefined) {
+      const bit = S.tools.find((x) => String(x.id) === t.dataset.tip), v = t.value.trim() ? textToMm(t.value, imperial()) : 0;
+      if (!bit || v == null || !Number.isFinite(v) || v < 0) return render();
+      const tips = { ...prefs.tips };
+      if (v > 0) tips[bit.id] = Math.min(v, bit.diameter / 2); else delete tips[bit.id];
+      prefs = { ...prefs, tips }; applyTips();
+      savePrefs({ tips }).then((ok) => ok || flash('Couldn\u2019t remember the tip width for next time.'));
+      return changed();
+    }
     // Typed or stepped: the number of tabs, a tab's size, the chamfer's width
     if (t.dataset.tabcount !== undefined) {
       const v = Math.round(parseFloat(t.value.replace(',', '.')));
@@ -1827,13 +1955,13 @@ export function mountApp(root, host, engine) {
       for (const part of sign ? ['sign'] : ['pocket', 'plug', 'surface']) {
         const r = part === S.job.inlayPart && S.result ? S.result : await engine('plan', {
           tools: S.tools, job: { ...S.job, units: S.units, inlayPart: part }, limits: S.limits, paths: true,
-          gcodeOptions: { name: `${S.fileName} - ${part}`, numbering: S.numbering, safeZHeightMm: S.safeZ, safeZCommand: S.safeZCommand },
+          gcodeOptions: { name: `${S.fileName} - ${part}`, project: projectOf(), numbering: S.numbering, safeZHeightMm: S.safeZ, safeZCommand: S.safeZCommand },
           timing: { maxRapid: S.maxRapid || 5000 },
         });
         // (as Load: a program whose fast moves go into the material is not saved)
         if (r.collisions?.length) throw new Error(`the ${part} program has ${r.collisions.length} fast move${r.collisions.length > 1 ? 's' : ''} into the material; nothing more was saved`);
         if (tooDeep(r.plan).length) throw new Error(`the ${part} program cuts below its board's bottom (the board is too thin); nothing more was saved`);
-        const bad = r.plan.warnings.find((w) => w.kind === 'notool');
+        const bad = (r === S.result ? r.plan : withFonts(r.plan)).warnings.find((w) => w.kind === 'notool');
         if (bad) throw new Error(`the ${part} program: ${bad.text} Nothing more was saved`);
         const path = await freePath(programName(part));
         const saved = await api.post('/api/gcode-files/file/save', { path, content: r.gcode });
