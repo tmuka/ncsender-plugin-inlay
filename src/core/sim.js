@@ -1,6 +1,7 @@
 // Material removal on a heightmap: the stock is a grid of columns, and every
 // move lowers the columns under the tool. Used by the preview and by the
 // tests (a cut below the part is a gouge).
+import { cutRuns } from './order.js';
 
 export class HeightMap {
   constructor(stock, cell) {
@@ -158,15 +159,14 @@ export function cutMoveExact(hm, tool, a, b, opIndex) {
 export function simulate(p, cell) {
   const hm = new HeightMap(p.stock, cell || HeightMap.cellFor(p.stock));
   const collisions = [];
-  p.ops.forEach((op, oi) => {
-    if (!op.enabled || !op.moves) return;
+  for (const { op, oi, moves } of cutRuns(p)) {
     const stamp = toolStamp(op.tool, hm.cell);
     let prev = null;
-    for (const m of op.moves) {
+    for (const m of moves) {
       if (prev && cutMove(hm, stamp, prev, m, !!m.r, oi)) collisions.push({ op: op.id, at: m });
       prev = m;
     }
-  });
+  }
   return { hm, collisions };
 }
 

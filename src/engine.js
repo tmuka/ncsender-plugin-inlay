@@ -51,8 +51,12 @@ export function createEngine() {
         op.track = t;
         delete op.moves;
       }
+      delete p.letters; // (only the toolpaths need them)
       return { plan: p, gcode, kept, seconds, collisions, part };
     },
+
+    // A wider V-bit that would cut a V-carved sign faster, or null
+    async wider({ tools, job, limits }) { return a ? N.widerVbit(a, tools, job, limits) : null; },
   };
 
   return async function handle(msg) {

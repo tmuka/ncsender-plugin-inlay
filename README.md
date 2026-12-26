@@ -23,6 +23,11 @@ V-bit inlays inside ncSender: one drawing, two programs.
   drawing, so they inlay as any drawing does.
 - **Make: Inlay | Sign.** A sign is one board: V-carved by width (no plug), single-line letters and a drawing's open
   lines engraved, and letters set to Outline followed just inside their edge.
+- **Signs are cut as they read:** text letter by letter as typed, shapes in rows from the top, each finished before the next.
+  When the strokes are wider than the V-bit, a wider one from your Tool Library is suggested, with the time it saves.
+- **A sign cut with an end mill:** straight walls to a flat floor, or right through the board. Made for stencil fonts
+  (Allerta Stencil, Stardos Stencil), whose bridges hold the middles of A and O. It says how small the letters can be
+  for the bit, which middles would fall out in another font, and when the wood between two cuts is thin.
 - Narrow places: as deep as each place's width lets the V-bit go (a V-carve), so thin strokes and sharp corners
   stay crisp; the V-bit clears what the end mill can't reach.
 - **V-bit tip width:** a real V-bit ends in a small flat, not a point. Enter how wide it is (the dialog says how to measure
@@ -32,7 +37,7 @@ V-bit inlays inside ncSender: one drawing, two programs.
   your own is not in the file: the browser that opens it needs the font too. A drawing over about 250 KB compressed is left out.
 - Speeds and feeds from [ncsender-feeds](https://github.com/tmuka/ncsender-feeds), with passes held to what your
   spindle can turn (Spindle power, 2.2 kW unless you change it).
-- Draws the pocket and the plug in section as you change the settings: depth, glue gap, surface gap, lip, V angle, and the cut-out.
+- Draws the pocket and the plug in section as you change the settings: depth, glue gap, surface gap, lip, V angle (any angle in your Tool Library), and the cut-out.
 - Previews each cut on a model of its stock and checks for collisions. **Load into ncSender** loads the part you are
   looking at; **Save all three programs to File Manager** saves the set (a sign: its one program).
 

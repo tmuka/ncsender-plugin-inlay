@@ -429,7 +429,7 @@
   .ncc-txt-origin button { width: 28px !important; height: 28px !important; min-width: 0 !important; margin: 0 !important; padding: 0 !important; border-radius: 50% !important; cursor: pointer; border: 2px solid color-mix(in srgb, var(--color-text-primary) 35%, transparent) !important; background: var(--color-surface) !important; }
   .ncc-txt-origin button[aria-pressed="true"] { background: var(--color-accent) !important; border-color: #fff !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 45%, transparent); }
   .ncc-txt-card .ncc-drawing { min-height: 200px; }
-  @media (orientation: portrait), (max-width: 1100px) { .ncc-body > .ncc-txt-card { flex: 0 0 auto; } .ncc-body > .ncc-txt-card .ncc-drawing { min-height: 320px; } }
+  @media (orientation: portrait), (max-width: 1100px) { .ncc-body > .ncc-viewcard.ncc-txt-card:has(> .ncc-drawing) { flex: 0 0 auto; } .ncc-body > .ncc-txt-card .ncc-drawing { min-height: 320px; } }
 </style>
 
 <div class="ncc-wrapper" id="ncc-root">
@@ -439,7 +439,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-beta.5-my3ujeu8';
+  var BUILD = '0.1.0-beta.5-my4dh5z3';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.tmuka.ncinlay/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncc-root');
