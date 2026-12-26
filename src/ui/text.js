@@ -268,7 +268,7 @@ export class TextEditor {
   // The text to show (a saved one, reopened)
   setDoc(doc) {
     this.doc = doc;
-    if (this.quill) return Promise.all(fontsIn(doc).map((id) => this.loadFont(id))).then(() => { this.quill.setContents(doc || { ops: [] }, 'silent'); this.showFormat(); });
+    if (this.quill) return Promise.all(fontsIn(doc).map((id) => this.loadFont(id))).then(() => { if (this.doc !== doc) return; this.quill.setContents(doc || { ops: [] }, 'silent'); this.showFormat(); });
     return this.ready();
   }
   getDoc() { return this.quill ? this.quill.getContents() : this.doc; }

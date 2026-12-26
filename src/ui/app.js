@@ -227,12 +227,18 @@ export function mountApp(root, host, engine) {
   // Each open supersedes the one before: an older one stops at its next step
   let loadSeq = 0;
   const DRAWING = /\.(dxf|svg|pdf|ai)$/i, PROGRAM = /\.(nc|gcode|gco|gc|ngc|tap|cnc|txt)$/i;
+  // What couldn't be opened, and why. The project that was open stays: said over it too
+  function notOpened(why) {
+    if (!S.a) { S.error = why; return render(); }
+    S.error = ''; S.openNotes = [...S.openNotes.filter((x) => !x.failed), { bad: true, failed: true, text: `Not opened, so this is still ${S.source === 'text' ? 'your text' : S.fileName}. ${why}` }];
+    flash(`Not opened. ${why}`);
+  }
   async function openFile(file, last = null) {
     if (!file && !last) return;
     const seq = ++loadSeq, gone = () => seq !== loadSeq;
     const name = last ? last.name : file.name;
     if (!last && PROGRAM.test(name)) return openProgram(name, () => file.text());
-    if (!DRAWING.test(name)) { S.error = /\.(step|stp|stl|3mf)$/i.test(name) ? 'That’s a 3D part: open it in ncCAM. inlays reads drawings: DXF, SVG, PDF or AI.' : 'Open a DXF, SVG, PDF or AI drawing, or a program saved by inlays (.nc).'; render(); return; }
+    if (!DRAWING.test(name)) { const why = /\.(step|stp|stl|3mf)$/i.test(name) ? 'That’s a 3D part: open it in ncCAM. inlays reads drawings: DXF, SVG, PDF or AI.' : 'Open a DXF, SVG, PDF or AI drawing, or a program saved by inlays (.nc).'; return notOpened(why); }
     S.fromRecent = !file && !last?.from; // a drawing kept in this browser, not read from the file just now
     S.openedFrom = last?.from || ''; S.openNotes = last?.notes || []; S.noFont = [];
     S.source = 'file'; S.text = null; S.textKey = null;
@@ -291,16 +297,17 @@ export function mountApp(root, host, engine) {
       const lost = [];
       for (const [role, id] of Object.entries(over)) {
         const was = rec.tools[id], t = S.tools.find((x) => x.id === id);
-        if (t && (!was || (was.name === t.name && Math.abs(was.diameter - t.diameter) < 0.01))) continue;
+        const fits = t && (role !== 'vbit' || ((t.kind === 'vbit' || t.kind === 'chamfer') && t.angle > 0));
+        if (fits && was && was.name === t.name && Math.abs(was.diameter - t.diameter) < 0.01) continue;
         delete over[role];
         lost.push({ role, name: was?.name || `tool ${id}` });
       }
       rec.job.toolOverride = over;
       const v = lost.find((x) => x.role === 'vbit'), others = lost.filter((x) => x.role !== 'vbit').map((x) => x.name);
-      if (v) notes.push({ bad: true, text: `It was made with ${v.name}, which isn\u2019t in this Tool Library: another V-bit is picked now.${rec.job.inlayPart === 'sign' ? '' : ' If one part is already cut, the other won\u2019t fit it unless it is cut with the same V-bit.'}` });
-      if (others.length) notes.push({ text: `Not in this Tool Library, so picked again: ${[...new Set(others)].join(', ')}.` });
+      // (the V-bit it was cut with, and its tip then: said by madeNote as long as this one differs)
       const bit = v ? null : S.tools.find((t) => t.id === over.vbit);
-      if (bit && Math.abs((bit.tip || 0) - rec.tip) > 0.005) notes.push({ bad: true, text: `It was made for a ${L(rec.tip, imperial() ? 3 : 2)} tip on ${bit.name}; the tip width is now ${L(bit.tip || 0, imperial() ? 3 : 2)}. If one part is already cut, set it back before cutting the other.` });
+      rec.job.made = v ? { name: v.name } : bit ? { id: bit.id, name: bit.name, tip: rec.tip } : null;
+      if (others.length) notes.push({ text: `Not in this Tool Library, so picked again: ${[...new Set(others)].join(', ')}.` });
       const kept = { ...rec, from: name, notes };
       S.loading = '';
       if (rec.text) {
@@ -311,9 +318,21 @@ export function mountApp(root, host, engine) {
       return await openFile(null, kept);
     } catch (e) {
       if (gone()) return;
-      S.loading = ''; S.error = e.message || String(e);
-      render();
+      S.loading = '';
+      notOpened(e.message || String(e));
     }
+  }
+  // A project opened from a program: one part may be cut already, with the V-bit it was made with. Another bit, or
+  // another tip width, and the other part won't fit it
+  function madeNote() {
+    const m = S.job?.made, sign = isSign(S.job);
+    if (!m) return '';
+    const fine = (v) => L(v, imperial() ? 3 : 2), used = S.plan?.inlay?.usedVbit, bit = S.tools.find((t) => t.id === used);
+    if (m.id == null) return `It was made with ${m.name}, which isn\u2019t in this Tool Library${bit ? `: ${bit.name} is used now` : ''}.${sign ? '' : ' If one part is already cut, the other won\u2019t fit it unless it is cut with the same V-bit.'}`;
+    if (sign || !bit) return '';
+    if (bit.id !== m.id) return `It was made with ${m.name}; ${bit.name} is used now. If one part is already cut, the other won\u2019t fit it unless it is cut with the same V-bit.`;
+    if (Math.abs((bit.tip || 0) - (m.tip || 0)) > 0.005) return `It was made for a ${fine(m.tip || 0)} tip on ${bit.name}; the tip width is now ${fine(bit.tip || 0)}. If one part is already cut, set it back before cutting the other.`;
+    return '';
   }
   // The programs in File Manager's inlays folder, newest first
   async function listPrograms() {
@@ -393,7 +412,7 @@ export function mountApp(root, host, engine) {
   // ---------- Text ----------
   // A new text, or one kept in this browser (kept: its record and key)
   async function openText(kept = null) {
-    ++loadSeq; ++planSeq; S.planning = false; // (a drawing still being read, or a plan still running, is dropped)
+    const seq = ++loadSeq; ++planSeq; S.planning = false; // (a drawing still being read, or a plan still running, is dropped)
     S.source = 'text'; S.error = ''; S.fromRecent = false; S.loading = '';
     S.openedFrom = kept?.from || ''; S.openNotes = kept?.notes || []; S.noFont = [];
     S.text = { ...TEXT_DEFAULTS, ...kept?.text };
@@ -402,8 +421,9 @@ export function mountApp(root, host, engine) {
     S.job = kept?.job || null; S.bytes = null; S.partKey = S.textKey;
     S.fileName = kept?.name || 'Text';
     render();
-    try { await textEd.setDoc(S.text.doc); } catch (e) { S.error = e.message || String(e); render(); return; }
-    buildText();
+    clearTimeout(textTimer); ++textSeq; // (letters still being set out for the text before)
+    try { await textEd.setDoc(S.text.doc); } catch (e) { if (seq !== loadSeq) return; S.error = e.message || String(e); render(); return; }
+    if (seq === loadSeq) buildText(); // (another text, drawing or program opened since)
   }
   // Typing: the letters are set out again a moment after the last key
   let textTimer = null, textSeq = 0;
@@ -957,8 +977,13 @@ export function mountApp(root, host, engine) {
   };
 
   // The V-bit's flat tip: its walls are the same, but it can't reach a point, so both parts are planned for it
+  // (a sign's lines can have a V-bit of their own)
   function tipField() {
-    const id = S.plan?.inlay?.usedVbit, t = id != null ? S.tools.find((x) => x.id === id) : null;
+    const line = S.plan?.ops?.find((o) => o.role === 'line')?.tool;
+    return [...new Set([S.plan?.inlay?.usedVbit, line?.angle > 0 && (line.kind === 'vbit' || line.kind === 'chamfer') ? line.id : null])].map(tipFieldOf).join('');
+  }
+  function tipFieldOf(id) {
+    const t = id != null ? S.tools.find((x) => x.id === id) : null;
     if (!t) return '';
     const run = imperial() ? 1.27 : 1, wide = 2 * run * Math.tan((t.angle * Math.PI) / 360), h = S.plan.inlay.h || 0, fine = (v) => L(v, imperial() ? 3 : 2);
     const what = t.tip > 0 ? `Planned for: ${isSign(S.job) ? 'the walls and the letters\u2019 width stay true, and points narrower than the tip come out round' : 'the pocket\u2019s grooves stop ' + fine(h) + ' short of a point, and the plug\u2019s ridges are cut to match'}.` : 'Blank: a perfect point. Real bits end in a small flat, which cuts everything a little wide' + (isSign(S.job) ? '.' : ' and leaves a line round the plug.');
@@ -1067,7 +1092,8 @@ export function mountApp(root, host, engine) {
 
   function planHints() {
     const slow = S.slow ? `<div class="ncc-hint">${ICONS.info}<span>${esc(S.slow)}</span></div>` : '';
-    const opened = S.openNotes.map((x) => `<div class="ncc-hint ${x.bad ? 'bad' : ''}">${x.bad ? ICONS.warn : ICONS.info}<span>${esc(x.text)}</span></div>`).join('');
+    const made = madeNote();
+    const opened = [...S.openNotes, ...(made ? [{ bad: true, text: made }] : [])].map((x) => `<div class="ncc-hint ${x.bad ? 'bad' : ''}">${x.bad ? ICONS.warn : ICONS.info}<span>${esc(x.text)}</span></div>`).join('');
     if (!S.plan) return slow + opened;
     return slow + opened + S.plan.warnings.map((x) => `<div class="ncc-hint ${x.kind === 'notool' ? 'bad' : ''}">${x.kind === 'notool' ? ICONS.warn : ICONS.info}<span>${esc(x.text)}${x.kind === 'lip' ? ` <button type="button" class="ncc-link" data-lip="${x.pad}">Use it</button>` : x.kind === 'twobits' ? ` <button type="button" class="ncc-link" data-inlay-twobits="on">Use it</button>` : ''}</span></div>`).join('');
   }
@@ -1579,7 +1605,7 @@ export function mountApp(root, host, engine) {
     render();
   };
 
-  const changed = () => { S.maxStep = Math.min(S.maxStep, Math.max(S.step, 3)); S.result = null; replan(false); };
+  const changed = () => { S.openNotes = S.openNotes.filter((x) => !x.failed); S.maxStep = Math.min(S.maxStep, Math.max(S.step, 3)); S.result = null; replan(false); };
 
   // The section drawing, as QuickCut's previews: a click on a value goes to the setting it is typed in (an
   // enlarged drawing closes first); a click on a blank spot, or the corner button, enlarges it over the dialog

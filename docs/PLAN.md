@@ -81,15 +81,18 @@ middle. Its sides are those of a perfect cone whose point is h = r / k below the
 cone and each V-bit move is lifted by h (`lift`): the walls are exactly as before. What the missing point leaves is dealt with:
 
 - The drawing is opened and closed by r first (`tipShape`): the flat can't enter a stroke or a corner tighter than itself, nor a
-  gap between two letters on the plug. Both parts use that outline. A sign is only opened.
+  gap between two letters on the plug. Both parts use that outline (warned when it fills a gap or a hole, kind 'filled'). A sign is only opened.
 - Pocket floor: the V-bit's rings go to the full depth once the flat is r off the wall. The wall's foot keeps a step h high, so the
   glue gap must be at least h + RIDGE (warned, kind 'gap').
 - Plug wall: the flat runs r outside the foot at the foot's depth (h further down the same slope), so the wall reaches the foot.
-- Narrow grooves end in a flat h short of a point; the plug's ridges get their tops taken off by h along their centre lines
-  (`inlaytop`), or the plug would stand on them.
+- Narrow grooves end in a flat h short of a point; the plug's ridges get their tops taken off along their centre lines
+  (`inlaytop`, `ridgeTops`), or the plug would stand on them. By h along a straight stroke; less where a ridge climbs out of a
+  corner: the flat goes no lower than the deepest pocket groove cut within 2r of it (h everywhere cut a hole in each corner).
+- A sign shows the step at the wall's foot, so the wall is cut once more with the flat's rim on the floor's edge, at the floor's
+  depth (`inlayfoot`). A tip as wide as an inlay's pocket is deep is refused.
 
 Simulated and put together (E and L, L, star, stripes; 60 and 90 degrees), the seam left open is as with a perfect point (0.05 mm on a
-0.05 mm grid) for tips of 0.1 to 0.3 mm; the same bits with the tip ignored leave 0.09 to 0.20 mm.
+0.05 mm grid) for tips of 0.1 to 0.3 mm, and no spot in a corner is wider open than about 0.1 mm more than with one; the same bits with the tip ignored leave 0.09 to 0.20 mm.
 
 ## What is reused from ncCut2D
 
@@ -115,7 +118,7 @@ M30, in comment lines: the drawing's file (or the text's delta), scale and turns
 V-bit used and its tip width. zlib (its checksum refuses a damaged block), then letters only, 32 of them, 5 bits each: ncSender
 and the firmwares look for M6, T5, G54 and the like, some without leaving comments out first, and none can be spelled without
 a digit. Up to 400,000 letters (5200 lines); a bigger drawing is left out and the dialog says so. What is read back is
-taken as settings only (plain numbers and words), since a program can come from anyone. The V-bit is stored as picked, so the
+taken as settings only (each of its kind and in range, or its default), since a program can come from anyone. The V-bit is stored as picked, so the
 one in the spindle doesn't replace it; a tool is matched by its name as well as its id. A font of the user's own is
 named, not stored: without it the text is a problem that holds Next back.
 

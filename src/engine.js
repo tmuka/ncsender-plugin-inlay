@@ -7,7 +7,7 @@ import * as N from './core/index.js';
 // The project as the program keeps it (saved.js): its settings with the tools they mean, by name. The V-bit is kept as
 // picked, so the pair stays cut with one bit whatever is in the spindle when it is opened again.
 function savedLines(project, p, job, tools) {
-  const { vbitLoaded, vbitAuto, units, ...rest } = job;
+  const { vbitLoaded, vbitAuto, units, made, ...rest } = job;
   const over = { ...rest.toolOverride };
   const v = p.inlay?.usedVbit;
   if (v != null) over.vbit = v;

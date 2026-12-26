@@ -85,9 +85,34 @@ test('saved: a program from anyone brings settings only, no page code', async ()
   const lines = await N.packSaved({ name: `a/../${evil}.dxf`, scale: 'x', orient: { turn: 9 }, job: { inlay: { gap: evil, depth: 3, [evil]: 1 }, list: [1, evil] }, text: { doc: { ops: [{ insert: `5 < 6 ${evil}`, attributes: { qlfont: evil, bold: true } }, { insert: { image: 'x' } }] }, angle: evil } });
   const rec = await N.openSaved(lines.join('\n'));
   assert.ok(!/[<>/\\]/.test(rec.name));
-  assert.deepEqual(rec.job, { inlay: { depth: 3 }, list: [1] });
+  assert.equal(rec.job.inlay.depth, 3);
+  assert.equal(rec.job.inlay.gap, undefined); // (the default, then)
+  assert.ok(!JSON.stringify(rec.job).includes('<') && !('list' in rec.job));
   assert.equal(rec.scale, 1);
   assert.equal(rec.orient.turn, 0);
   assert.deepEqual(rec.text.doc.ops, [{ insert: `5 < 6 ${evil}`, attributes: { bold: true } }]);
   assert.equal(rec.text.angle, undefined);
+});
+
+test('saved: settings out of range, of the wrong kind or missing are the defaults', async () => {
+  const open = async (r) => N.openSaved((await N.packSaved({ name: 'a.dxf', job: {}, ...r })).join('\n'));
+  const { job, scale } = await open({ scale: 1e4, job: { inlay: { gap: -2, depth: 'deep', depthBy: 'up', angle: 400, pocket: { thickness: 'thick' }, sign: null, maxDepth: null }, zero: null, throughDepth: 40, tabs: 3, finish: 'x', toolOverride: { vbit: { id: 1 }, clear: 'abc' } } });
+  assert.equal(scale, 1);
+  for (const k of ['gap', 'depth', 'depthBy', 'angle']) assert.equal(job.inlay[k], undefined, k);
+  assert.equal(job.inlay.maxDepth, null);
+  assert.equal(job.inlay.pocket.thickness, 19);
+  assert.deepEqual(job.zero, { xy: 'front-left', z: 'top' });
+  assert.equal(job.throughDepth, undefined);
+  assert.equal(job.finish, undefined);
+  assert.deepEqual(job.toolOverride, { clear: 'abc' });
+  // and every setting inlays has comes back
+  const all = { ...N.INLAY_DEFAULTS, maxDepth: 4, standing: 7, pad: 0, gap: 0, tabs: 6, cutout: 'free', twoBits: 'on', depthBy: 'fixed', pocket: { thickness: 12, material: 'mdf' }, sign: { thickness: 10, material: 'mdf', maxDepth: 2, lineDepth: 0.4 } };
+  assert.deepEqual((await open({ job: { inlay: all } })).job.inlay, all);
+});
+
+test('saved: a long name keeps its ending; too much text is refused', async () => {
+  const rec = await N.openSaved((await N.packSaved({ name: `${'n'.repeat(130)}.dxf`, job: {} })).join('\n'));
+  assert.match(rec.name, /^n{116}\.dxf$/);
+  await assert.rejects(N.openSaved((await N.packSaved({ name: 'a.text', job: {}, text: { doc: { ops: [{ insert: 'a'.repeat(6000) }] } } })).join('\n')), /too long/);
+  await assert.rejects(N.openSaved((await N.packSaved({ name: 'a.text', job: {}, text: { doc: { ops: [{ insert: 'a'.repeat(3e6) }] } } })).join('\n')), /damaged/);
 });
