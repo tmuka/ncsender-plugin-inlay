@@ -390,6 +390,7 @@ export function mountApp(root, host, engine) {
       }
       keep = { ...keep, groups: moved };
     }
+    S.shapes = shapes;
     await engine('load', { shapes });
     const fresh = N.defaultJob(S.a, 6);
     fresh.inlay = N.inlayOf({});
@@ -437,7 +438,7 @@ export function mountApp(root, host, engine) {
   }
   // Typing: the letters are set out again a moment after the last key
   let textTimer = null, textSeq = 0;
-  function textSoon() { clearTimeout(textTimer); textTimer = setTimeout(buildText, 300); }
+  function textSoon() { stopWider(); clearTimeout(textTimer); textTimer = setTimeout(buildText, 300); }
   async function buildText() {
     if (S.source !== 'text') return;
     const seq = ++textSeq, t = S.text;
@@ -469,6 +470,9 @@ export function mountApp(root, host, engine) {
     j.inlay.angle = t.angle;
   }
   async function replan(paths = false) {
+    paths ||= S.step === 4; // (a drawing that finished loading after Next: step 4 waits for the toolpaths)
+    if (!sameAs(S.wider)) S.wider = null;
+    if (!paths) stopWider();
     // Nothing is planned until the stock's thickness is given
     if (!S.a || !(S.job?.stock.thickness > 0)) { S.plan = null; S.part = null; render(); return; }
     preferLoadedVbit();
@@ -491,30 +495,44 @@ export function mountApp(root, host, engine) {
       S.part = r.part;
       remember();
       if (paths) { S.result = r; S.simChecks = null; }
-      if (!paths) widerSoon(performance.now() - started);
+      widerSoon();
     } catch (e) {
       if (seq === planSeq) S.error = e.message || String(e);
     }
     if (seq === planSeq) { S.planning = false; render(); goPending(); }
   }
 
-  // A V-carved sign: whether a wider V-bit would be faster, asked once the plan has been still for a moment (it plans
-  // and times two or three programs) and kept while nothing that matters changes
-  let widerTimer = 0;
+  // A V-carved sign: whether a wider V-bit would be faster, asked once the plan has been still for a moment. It plans
+  // and times several programs, so it has a worker of its own, ended when anything changes (or after WIDER_MOST).
+  const WIDER_MOST = 45000;
+  let widerTimer = 0, widerWorker = null, widerRun = 0, widerAsked = null;
+  const aboutNow = () => ({ a: S.a, tools: S.tools, job: JSON.stringify(S.job) });
+  const sameAs = (w) => !!w && w.a === S.a && w.tools === S.tools && w.job === JSON.stringify(S.job);
   // (still about what is planned: the same drawing, settings and tools)
-  const widerNow = () => (S.wider?.id != null && S.wider.a === S.a && S.wider.tools === S.tools && S.wider.job === JSON.stringify(S.job) ? S.wider : null);
-  function widerSoon(planMs) {
-    clearTimeout(widerTimer);
-    // (not where a plan is slow: the next one would wait behind this)
-    if (planMs > 4000 || !isSign(S.job) || isFlat(S.job) || !S.plan?.inlay?.shapes?.F?.length) { S.wider = null; return; }
-    if (widerNow()) return;
-    const seq = planSeq, about = { a: S.a, tools: S.tools, job: JSON.stringify(S.job) };
+  const widerNow = () => (S.wider?.id != null && sameAs(S.wider) ? S.wider : null);
+  function stopWider() { clearTimeout(widerTimer); widerRun++; widerWorker?.terminate(); widerWorker = null; widerAsked = null; }
+  function widerSoon() {
+    if (sameAs(S.wider) || sameAs(widerAsked)) return; // (asked already, whatever the answer)
+    stopWider();
+    if (!engine.side || !isSign(S.job) || isFlat(S.job) || !S.plan?.inlay?.shapes?.F?.length) { S.wider = null; return; }
+    const run = widerRun, about = aboutNow(), shapes = S.shapes;
+    widerAsked = about;
     widerTimer = setTimeout(async () => {
-      if (seq !== planSeq || S.planning) return;
-      const w = await engine('wider', { tools: S.tools, job: { ...S.job, units: S.units }, limits: S.limits }).catch(() => null);
-      if (seq !== planSeq) return;
-      S.wider = w ? { ...w, ...about } : null;
-      if (!w) return;
+      let w = null, call = null;
+      try {
+        call = await engine.side();
+        if (!call) return;
+        if (run !== widerRun) { call.worker.terminate(); return; }
+        widerWorker = call.worker;
+        widerTimer = setTimeout(stopWider, WIDER_MOST);
+        await call('load', { shapes });
+        w = await call('wider', { tools: S.tools, job: { ...S.job, units: S.units }, limits: S.limits });
+      } catch { /* no suggestion */ }
+      if (run !== widerRun) return;
+      stopWider();
+      if (!sameAs(about)) return;
+      S.wider = { ...w, ...about };
+      if (!w || S.step === 4) return;
       // (drawing the dialog again would drop what is being typed in a field: once that is done)
       const field = root.getRootNode().activeElement;
       if (field && root.contains(field) && /^(INPUT|SELECT|TEXTAREA)$/.test(field.tagName)) field.addEventListener('blur', () => setTimeout(() => { if (widerNow() && !S.planning) render(); }, 50), { once: true });
@@ -545,7 +563,7 @@ export function mountApp(root, host, engine) {
   let busyStart = null;
   const ticker = setInterval(() => {
     // Closed: let this instance go
-    if (!root.isConnected) { clearInterval(ticker); return; }
+    if (!root.isConnected) { clearInterval(ticker); stopWider(); return; }
     const busy = S.loading || S.planning || (S.result && !S.simChecks && S.step === 4);
     if (!busy) { busyStart = null; return; }
     busyStart ??= performance.now();
@@ -1167,7 +1185,7 @@ export function mountApp(root, host, engine) {
     const red = (x) => x.kind === 'notool' || x.kind === 'loose';
     const more = (x) => { const op = x.kind === 'small' && S.plan.ops.find((o) => o.role === 'letters'); const need = op && x.scale ? smallest() : ''; return need ? ` ${need}. Or pick a smaller bit in Operations.` : ''; };
     const w = isSign(S.job) && !isFlat(S.job) ? widerNow() : null, mins = (s) => (s < 90 ? `${Math.round(s)} s` : `${(s / 60).toFixed(s < 600 ? 1 : 0)} min`);
-    const wider = w ? `<div class="ncc-hint">${ICONS.info}<span>The strokes are wider than this V-bit, so it leaves a flat floor and shaves it in rings. The ${esc(w.name)} cuts the whole V down the middle: about ${mins(w.seconds)} instead of ${mins(w.was)}, up to ${L(w.deep, S.units === 'in' ? 3 : 1)} deep instead of ${L(w.wasDeep, S.units === 'in' ? 3 : 1)}, with no flat floor. <button type="button" class="ncc-link" data-act="wider">Use it</button></span></div>` : '';
+    const wider = w ? `<div class="ncc-hint">${ICONS.info}<span>The strokes are wider than this V-bit, so it leaves a flat floor ${S.plan.ops.some((o) => o.role === 'clear' && o.enabled) ? 'that an end mill clears' : 'and shaves it in rings'}. The ${esc(w.name)} cuts the whole V down the middle: about ${mins(w.seconds)} instead of ${mins(w.was)}, up to ${L(w.deep, S.units === 'in' ? 3 : 1)} deep instead of ${L(w.wasDeep, S.units === 'in' ? 3 : 1)}, with no flat floor. <button type="button" class="ncc-link" data-act="wider">Use it</button></span></div>` : '';
     return slow + opened + wider + S.plan.warnings.map((x) => `<div class="ncc-hint ${red(x) ? 'bad' : ''}">${red(x) ? ICONS.warn : ICONS.info}<span>${esc(x.text)}${more(x)}${x.kind === 'loose' && S.source === 'text' ? ' <button type="button" class="ncc-link" data-act="stencil">Use Allerta Stencil</button>' : ''}${x.kind === 'lip' ? ` <button type="button" class="ncc-link" data-lip="${x.pad}">Use it</button>` : x.kind === 'twobits' ? ` <button type="button" class="ncc-link" data-inlay-twobits="on">Use it</button>` : ''}</span></div>`).join('');
   }
 
@@ -1374,7 +1392,7 @@ export function mountApp(root, host, engine) {
     const cur = ops[Math.max(0, PLAY.opIndexAt?.(PLAY.t) ?? 0)];
     return `<button class="ncc-playbtn" type="button" data-act="play" aria-label="${PLAY.playing ? 'Pause' : 'Play'}">${PLAY.playing ? ICONS.pause : ICONS.play}</button>
       <div class="ncc-track">
-        <div class="ncc-bar" data-scrub role="slider" aria-label="Position in the program" aria-valuemin="0" aria-valuemax="${Math.round(total)}" aria-valuenow="${Math.round(PLAY.t)}">
+        <div class="ncc-bar" data-scrub ${PLAY.runs.length > 60 ? 'style="gap: 0"' : ''} role="slider" aria-label="Position in the program" aria-valuemin="0" aria-valuemax="${Math.round(total)}" aria-valuenow="${Math.round(PLAY.t)}">
           ${PLAY.runs.map((r) => `<i style="width: ${(r.seconds / total) * 100}%; background: ${OP_COLORS[p.ops[r.oi].kind]}"></i>`).join('')}
           <b style="width: ${(PLAY.t / total) * 100}%"></b><em style="left: ${(PLAY.t / total) * 100}%"></em>
         </div>

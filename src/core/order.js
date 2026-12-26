@@ -48,8 +48,11 @@ export function cutOrder(a, S) {
       if ((it.order === null || s.order < it.order) && near.some((l) => C.pointInLoop([x, y], l))) it.order = s.order;
     }
   }
+  // (one that matches no letter goes with the nearest that does)
+  const known = items.filter((it) => it.order !== null);
+  if (known.length) for (const it of items) if (it.order === null) it.order = known.reduce((p, q) => (Math.hypot(q.m[0] - it.m[0], q.m[1] - it.m[1]) < Math.hypot(p.m[0] - it.m[0], p.m[1] - it.m[1]) ? q : p)).order;
   let list;
-  if (items.length && items.every((it) => it.order !== null)) list = items.sort((p, q) => p.order - q.order || p.b.minX - q.b.minX || q.b.maxY - p.b.maxY);
+  if (known.length && items.every((it) => it.order !== null)) list = items.sort((p, q) => p.order - q.order || p.b.minX - q.b.minX || q.b.maxY - p.b.maxY);
   else {
     // Shapes scattered over a board: reading them in rows can mean far more travel than going to the nearest
     list = inRows(items);

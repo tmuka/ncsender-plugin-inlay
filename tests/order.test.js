@@ -48,6 +48,11 @@ test('text is cut as typed: lines from the top, also turned; single-line letters
   assert.ok(lines[0][1] > lines[2][1] && lines[1][1] > lines[3][1] && lines[0][0] < lines[1][0] && lines[2][0] < lines[3][0]);
   const up = mids(plan(word('ABCD', 40, 'roboto', { angle: 90 })));
   assert.ok(up.every((m, i) => !i || m[1] > up[i - 1][1]), 'turned a quarter: upwards');
+  // (thin letters whose points sit on a rounding edge are still found in the text)
+  for (const size of [34.13, 21.37, 58.01]) {
+    const m = mids(N.planInlay(word('Lil Ill - i', size, 'roboto', { angle: 90 }), tools, job({ size: [1, 1], shapes: [] }), 'sign'));
+    assert.ok(m.every((q, i) => !i || q[1] > m[i - 1][1] - 0.5), `${size}: ${m.map((q) => Math.round(q[1])).join(' ')}`);
+  }
   const p = plan(word('xoxo', 40, 'line-tech'));
   const xs = p.ops[0].moves.filter((m) => !m.r).map((m) => m.x), w = p.stock.width / 4;
   assert.ok(xs.every((x, i) => !i || x > xs[i - 1] - w * 1.2), 'no going back to an earlier letter');

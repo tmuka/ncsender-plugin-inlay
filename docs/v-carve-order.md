@@ -15,7 +15,9 @@
 - The plan keeps its list of operations; `p.order` says which stretch of which operation's moves runs when, and the
   program, the times, the simulation and the playback all follow it (`cutRuns`).
 - Skipping repeat passes applies to an inlay's pocket and plug too. Their order is as it was.
-- The suggestion takes a V-bit of the same angle over a faster one of another, and is not worked out where a plan is slow.
+- The suggestion takes a V-bit of the same angle over a faster one of another. It plans and times up to four programs, so it
+  runs in a worker of its own, ended when anything changes: planning never waits for it.
+- With mixed styles, the V-carved letters come first, then the single-line ones, then the outlined ones, each in order.
 
 What follows is the review and plan as written before that.
 

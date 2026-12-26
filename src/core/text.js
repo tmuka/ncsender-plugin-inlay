@@ -44,7 +44,12 @@ export function textShapes(paragraphs, getFont, opts = {}) {
   let groups = [['fill', merged(fill), true], ['outline', merged(outline), true], ['stroke', strokes, false]];
   const all = groups.flatMap(([, l]) => l);
   if (!all.length) return { shapes: [], missing: set.missing, box: null };
-  const placeOf = (loop) => { let best = null; for (const q of loop) { const k = at.get(spot(q)); if (k && (best === null || k < best)) best = k; } return best; };
+  // (a point the merging moved by a hair can round to the spot beside its own)
+  const placeOf = (loop) => {
+    let best = null;
+    for (const [x, y] of loop) for (const dx of [0, -0.01, 0.01]) for (const dy of [0, -0.01, 0.01]) { const k = at.get(spot([x + dx, y + dy])); if (k && (best === null || k < best)) best = k; }
+    return best;
+  };
   const orders = groups.map(([s, l]) => (s === 'stroke' ? places : l.map(placeOf)));
   // Turned about the middle of the text
   const angle = ((opts.angle || 0) * Math.PI) / 180;
