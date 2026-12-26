@@ -106,7 +106,7 @@ test('saved: settings out of range, of the wrong kind or missing are the default
   assert.equal(job.finish, undefined);
   assert.deepEqual(job.toolOverride, { clear: 'abc' });
   // and every setting inlays has comes back
-  const all = { ...N.INLAY_DEFAULTS, maxDepth: 4, standing: 7, pad: 0, gap: 0, tabs: 6, cutout: 'free', twoBits: 'on', depthBy: 'fixed', pocket: { thickness: 12, material: 'mdf' }, sign: { thickness: 10, material: 'mdf', maxDepth: 2, lineDepth: 0.4 } };
+  const all = { ...N.INLAY_DEFAULTS, maxDepth: 4, standing: 7, pad: 0, gap: 0, tabs: 6, cutout: 'free', twoBits: 'on', depthBy: 'fixed', pocket: { thickness: 12, material: 'mdf' }, sign: { thickness: 10, material: 'mdf', maxDepth: 2, lineDepth: 0.4, cut: 'vbit', flatDepth: 3, through: false } };
   assert.deepEqual((await open({ job: { inlay: all } })).job.inlay, all);
 });
 

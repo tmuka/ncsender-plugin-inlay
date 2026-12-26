@@ -139,7 +139,7 @@ function settings(j) {
       gap: num(i.gap, 0, 50), extra: num(i.extra, 0, 100), pad: blank(i.pad, 0), cutout: one(i.cutout, ['off', 'free', 'tabs']), tabs: num(i.tabs, 1, 50),
       twoBits: one(i.twoBits, ['auto', 'on', 'off']), margin: num(i.margin, 0, 500), angle: num(i.angle, 1, 179),
       pocket: { ...D.pocket, ...board(i.pocket) }, plug: { ...D.plug, ...board(i.plug) },
-      sign: { ...D.sign, ...board(i.sign), ...some({ maxDepth: blank(obj(i.sign).maxDepth, 0.01), lineDepth: num(obj(i.sign).lineDepth, 0.01, 300) }) },
+      sign: { ...D.sign, ...board(i.sign), ...some({ maxDepth: blank(obj(i.sign).maxDepth, 0.01), lineDepth: num(obj(i.sign).lineDepth, 0.01, 300), cut: one(obj(i.sign).cut, ['vbit', 'endmill']), flatDepth: num(obj(i.sign).flatDepth, 0.01, 300), through: typeof obj(i.sign).through === 'boolean' ? obj(i.sign).through : undefined }) },
     }),
     material: one(j.material, Object.keys(MATERIALS)), finish: one(j.finish, Object.keys(FINISHES)),
     stock: some({ fit: typeof stock.fit === 'boolean' ? stock.fit : undefined, margin: num(stock.margin, 0, 500), width: num(stock.width, 0.1, 5000), depth: num(stock.depth, 0.1, 5000), thickness: num(stock.thickness, 0.1, 300) }),

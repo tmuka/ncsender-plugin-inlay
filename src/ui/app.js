@@ -19,6 +19,7 @@ const PARTS = { pocket: 'Pocket', plug: 'Plug', surface: 'Surface' };
 // A sign is one part of its own (Make: Inlay | Sign); its board is the job's inlay.sign
 const PART_NAMES = { ...PARTS, sign: 'Sign' };
 const isSign = (job) => job?.inlayPart === 'sign';
+const isFlat = (job) => isSign(job) && job.inlay?.sign?.cut === 'endmill'; // a sign cut with an end mill, not V-carved
 // Text's own settings (the delta and how it is set out), kept with the job in Recent drawings
 const TEXT_DEFAULTS = { doc: null, lineSpacing: 1, letterSpacing: 0, angle: 0 };
 // The Surface program is for the pocket board once the plugs are glued in: its thickness is that board's, but what
@@ -46,6 +47,15 @@ const PIC = {
     <text x="120" y="56" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="44" font-weight="700" fill="${WOOD.groove}" stroke="${WOOD.midEdge}" stroke-width="1.2" letter-spacing="2">SIGN</text>
     <rect x="8" y="88" width="224" height="28" rx="3" fill="${WOOD.mid}"/>
     ${[52, 120, 188].map((x) => `<polygon points="${x - 14},88 ${x + 14},88 ${x},108" fill="${WOOD.groove}"/>`).join('')}
+  </svg>`,
+  // (how a sign is cut: the board from the side, with the bit)
+  vbit: `<svg class="ncc-pic" viewBox="0 0 240 84" aria-hidden="true">
+    <path d="M8 42H44L62 66L80 42H98L122 74L146 42H232V80H8Z" fill="${WOOD.mid}"/>
+    <path d="M106 4h32v18l-16 21-16-21z" fill="currentColor" opacity="0.55" transform="translate(0 31)"/><rect x="113" y="4" width="18" height="32" fill="currentColor" opacity="0.55"/>
+  </svg>`,
+  endmill: `<svg class="ncc-pic" viewBox="0 0 240 84" aria-hidden="true">
+    <path d="M8 42H40V60H78V42H106V60H138V42H168V80H8Z M200 42H232V80H200Z" fill="${WOOD.mid}"/>
+    <rect x="106" y="4" width="32" height="56" fill="currentColor" opacity="0.55"/><path d="M106 22l32-12M106 38l32-12M106 54l32-12" stroke="var(--color-surface)" stroke-width="3"/>
   </svg>`,
   text: `<svg class="ncc-pic" viewBox="0 0 240 124" aria-hidden="true">
     <rect x="8" y="6" width="224" height="112" rx="10" fill="currentColor" opacity="0.08"/>
@@ -380,6 +390,7 @@ export function mountApp(root, host, engine) {
       }
       keep = { ...keep, groups: moved };
     }
+    S.shapes = shapes;
     await engine('load', { shapes });
     const fresh = N.defaultJob(S.a, 6);
     fresh.inlay = N.inlayOf({});
@@ -427,7 +438,7 @@ export function mountApp(root, host, engine) {
   }
   // Typing: the letters are set out again a moment after the last key
   let textTimer = null, textSeq = 0;
-  function textSoon() { clearTimeout(textTimer); textTimer = setTimeout(buildText, 300); }
+  function textSoon() { stopWider(); clearTimeout(textTimer); textTimer = setTimeout(buildText, 300); }
   async function buildText() {
     if (S.source !== 'text') return;
     const seq = ++textSeq, t = S.text;
@@ -456,9 +467,12 @@ export function mountApp(root, host, engine) {
     if (j.toolOverride?.vbit != null && (j.vbitLoaded !== j.toolOverride.vbit || j.toolOverride.vbit === t.id)) return;
     j.toolOverride = { ...j.toolOverride, vbit: t.id };
     j.vbitLoaded = t.id;
-    j.inlay.angle = [30, 60, 90].reduce((b, a) => (Math.abs(a - t.angle) < Math.abs(b - t.angle) ? a : b), 60);
+    j.inlay.angle = t.angle;
   }
   async function replan(paths = false) {
+    paths ||= S.step === 4; // (a drawing that finished loading after Next: step 4 waits for the toolpaths)
+    if (!sameAs(S.wider)) S.wider = null;
+    if (!paths) stopWider();
     // Nothing is planned until the stock's thickness is given
     if (!S.a || !(S.job?.stock.thickness > 0)) { S.plan = null; S.part = null; render(); return; }
     preferLoadedVbit();
@@ -481,10 +495,49 @@ export function mountApp(root, host, engine) {
       S.part = r.part;
       remember();
       if (paths) { S.result = r; S.simChecks = null; }
+      widerSoon();
     } catch (e) {
       if (seq === planSeq) S.error = e.message || String(e);
     }
     if (seq === planSeq) { S.planning = false; render(); goPending(); }
+  }
+
+  // A V-carved sign: whether a wider V-bit would be faster, asked once the plan has been still for a moment. It plans
+  // and times several programs, so it has a worker of its own, ended when anything changes (or after WIDER_MOST).
+  const WIDER_MOST = 45000;
+  let widerTimer = 0, widerWorker = null, widerRun = 0, widerAsked = null;
+  const aboutNow = () => ({ a: S.a, tools: S.tools, job: JSON.stringify(S.job) });
+  const sameAs = (w) => !!w && w.a === S.a && w.tools === S.tools && w.job === JSON.stringify(S.job);
+  // (still about what is planned: the same drawing, settings and tools)
+  const widerNow = () => (S.wider?.id != null && sameAs(S.wider) ? S.wider : null);
+  function stopWider() { clearTimeout(widerTimer); widerRun++; widerWorker?.terminate(); widerWorker = null; widerAsked = null; }
+  function widerSoon() {
+    if (sameAs(S.wider) || sameAs(widerAsked)) return; // (asked already, whatever the answer)
+    stopWider();
+    if (!engine.side || !isSign(S.job) || isFlat(S.job) || !S.plan?.inlay?.shapes?.F?.length) { S.wider = null; return; }
+    const run = widerRun, about = aboutNow(), shapes = S.shapes;
+    widerAsked = about;
+    widerTimer = setTimeout(async () => {
+      let w = null, call = null;
+      try {
+        call = await engine.side();
+        if (!call) return;
+        if (run !== widerRun) { call.worker.terminate(); return; }
+        widerWorker = call.worker;
+        widerTimer = setTimeout(stopWider, WIDER_MOST);
+        await call('load', { shapes });
+        w = await call('wider', { tools: S.tools, job: { ...S.job, units: S.units }, limits: S.limits });
+      } catch { /* no suggestion */ }
+      if (run !== widerRun) return;
+      stopWider();
+      if (!sameAs(about)) return;
+      S.wider = { ...w, ...about };
+      if (!w || S.step === 4) return;
+      // (drawing the dialog again would drop what is being typed in a field: once that is done)
+      const field = root.getRootNode().activeElement;
+      if (field && root.contains(field) && /^(INPUT|SELECT|TEXTAREA)$/.test(field.tagName)) field.addEventListener('blur', () => setTimeout(() => { if (widerNow() && !S.planning) render(); }, 50), { once: true });
+      else render();
+    }, 700);
   }
 
   // ncCAM works in the browser that shows it. On a small computer (a
@@ -510,7 +563,7 @@ export function mountApp(root, host, engine) {
   let busyStart = null;
   const ticker = setInterval(() => {
     // Closed: let this instance go
-    if (!root.isConnected) { clearInterval(ticker); return; }
+    if (!root.isConnected) { clearInterval(ticker); stopWider(); return; }
     const busy = S.loading || S.planning || (S.result && !S.simChecks && S.step === 4);
     if (!busy) { busyStart = null; return; }
     busyStart ??= performance.now();
@@ -581,7 +634,7 @@ export function mountApp(root, host, engine) {
     root.dataset.step = S.step;
     const step = S.step;
     const lede = [
-      isSign(S.job) && S.a ? 'V-carved in one board, as deep as each place\u2019s width lets the V-bit go. Lines are engraved, Outline letters followed.' : S.a ? 'Every closed shape is inlaid: a pocket in one wood and a plug in another. Set how deep, and how snug.' : S.source === 'text' ? 'Type the words and pick a font and size: for all the text, or select words or letters for theirs.' : 'Pick an inlay or a sign, then type text or open a drawing (or drop one here).',
+      isFlat(S.job) && S.a ? 'Cut in one board with an end mill, to a flat floor or right through. Lines are engraved, Outline letters followed.' : isSign(S.job) && S.a ? 'V-carved in one board, as deep as each place\u2019s width lets the V-bit go. Lines are engraved, Outline letters followed.' : S.a ? 'Every closed shape is inlaid: a pocket in one wood and a plug in another. Set how deep, and how snug.' : S.source === 'text' ? 'Type the words and pick a font and size: for all the text, or select words or letters for theirs.' : 'Pick an inlay or a sign, then type text or open a drawing (or drop one here).',
       isSign(S.job) ? 'Pick the board\u2019s wood, and where zero is.' : 'Pick the wood for the part you are looking at. The pocket and the plug are cut from different boards.',
       'Tools are picked from your Tool Library. Change any of them, or just continue.',
       'Watch the cut play through. When it looks right, load it.',
@@ -676,7 +729,7 @@ export function mountApp(root, host, engine) {
           </div>
         </div>
         <div class="ncc-drawing" data-drawing>${a ? drawingSvg() : busyBox(S.loading || 'Reading…', 'position: static; flex: 1')}</div>
-        <div class="ncc-row-sub" style="margin: 0">${isSign(S.job) ? 'Closed shapes are V-carved, open lines engraved. The rulers count from X0 Y0.' : 'Closed shapes are inlaid (a hole inside a shape stays wood). Open lines are left out. The rulers count from the pocket\u2019s X0 Y0 (the plug is cut mirrored).'}</div>
+        <div class="ncc-row-sub" style="margin: 0">${isSign(S.job) ? `Closed shapes are ${isFlat(S.job) ? 'cut out' : 'V-carved'}, open lines engraved. The rulers count from X0 Y0.` : 'Closed shapes are inlaid (a hole inside a shape stays wood). Open lines are left out. The rulers count from the pocket\u2019s X0 Y0 (the plug is cut mirrored).'}</div>
       </div>
       <div class="ncc-col ncc-side" data-keep-scroll="cuts">
         ${a ? `<div class="ncc-side-a">${makeCard()}${isSign(S.job) ? sizeCard() : `${sectionCard()}${sizeCard()}`}</div><div class="ncc-side-b">${isSign(S.job) ? signCard() : inlayCard()}${planHints(true)}</div>` : ''}
@@ -694,7 +747,7 @@ export function mountApp(root, host, engine) {
         <div class="ncc-start-h">1 · Make</div>
         <div class="ncc-choices" role="group" aria-label="Make">
           ${choice('inlay', 'Inlay', 'Light letters or shapes set into dark wood. A V-carved pocket in one board, a matching plug (mirrored) in the other: glue it in and surface it flush. Three programs.')}
-          ${choice('sign', 'Sign', 'Letters carved into one board with a V-bit. Filled letters are V-carved, single-line letters and lines engraved. One program.')}
+          ${choice('sign', 'Sign', 'Letters in one board: V-carved, or cut with an end mill to a flat floor or right through (stencil fonts). Single-line letters and lines are engraved. One program.')}
         </div></div>
         <div class="ncc-start-group"><div class="ncc-start-h">2 · Start from</div>
         <div class="ncc-choices">
@@ -735,7 +788,7 @@ export function mountApp(root, host, engine) {
     const sign = S.job ? isSign(S.job) : S.make === 'sign';
     const c = (v, t) => { const on = (v === 'sign') === sign; return `<button type="button" class="ncc-choice mini" data-make="${v}" aria-pressed="${on}">${PIC[v]}<span class="ncc-choice-t">${on ? ICONS.check : ''}${t}</span></button>`; };
     return `<div class="ncc-card"><div class="ncc-label">Make</div><div class="ncc-choices mini" role="group" aria-label="Make">${c('inlay', 'Inlay')}${c('sign', 'Sign')}</div>
-      <div class="ncc-row-sub">${sign ? 'One board: V-carved as deep as each place\u2019s width allows, single-line letters and open lines engraved, Outline letters followed along their edge. One program.' : 'Two boards: a pocket and its plug (mirrored), glued in and surfaced flush. Three programs.'}</div></div>`;
+      <div class="ncc-row-sub">${sign ? S.job && isFlat(S.job) ? 'One board: cut with an end mill, single-line letters and open lines engraved, Outline letters followed along their edge. One program.' : 'One board: V-carved as deep as each place\u2019s width allows, single-line letters and open lines engraved, Outline letters followed along their edge. One program.' : 'Two boards: a pocket and its plug (mirrored), glued in and surfaced flush. Three programs.'}</div></div>`;
   }
 
   // Text's Place card (QuickLaser's): which point is X0 Y0, the offsets from it, the spacing and the angle
@@ -760,20 +813,53 @@ export function mountApp(root, host, engine) {
     const i = S.job.inlay, g = i.sign, p = S.plan?.inlay;
     const field = (key, label, sub, blank = false, placeholder = '') => `<div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">${label}</div><div class="ncc-row-sub">${sub}</div></div><input class="ncc-input ncc-mono ncc-depth" type="text" data-unit="length" data-min="0" autocomplete="off" spellcheck="false" aria-label="${label} (${S.units})" data-inlay="sign.${key}" ${blank ? 'data-blank-ok' : ''} value="${g[key] > 0 ? fmt(g[key]) : ''}" placeholder="${placeholder}"></div>`;
     const mats = `<select class="ncc-select" data-inlay-mat="sign" aria-label="Wood for the sign">${Object.entries(N.MATERIALS).map(([k, m]) => `<option value="${k}" ${g.material === k ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>`;
+    const flat = isFlat(S.job);
     const auto = p?.dmax, need = p && p.d < p.dmax - 1e-6 ? ` This one needs only ${L(p.deep)}: no place is wider.` : '';
     const line = S.plan?.ops?.find((o) => o.role === 'line');
     const v = S.plan?.ops?.find((o) => o.role === 'vbit');
+    const cut = (k, t) => `<button type="button" class="ncc-choice mini" data-sign-cut="${k}" aria-pressed="${(k === 'endmill') === flat}">${PIC[k]}<span class="ncc-choice-t">${(k === 'endmill') === flat ? ICONS.check : ''}${t}</span></button>`;
     return `<div class="ncc-card">
         <div class="ncc-label">Sign</div>
+        <div class="ncc-row-title" style="font-weight: 500; margin-bottom: 6px">Cut with</div>
+        <div class="ncc-choices mini" role="group" aria-label="Cut with">${cut('vbit', 'V-bit')}${cut('endmill', 'End mill')}</div>
+        <div class="ncc-row-sub">${flat ? 'Straight walls and a flat floor, or cut right through. Made for bold and stencil fonts; inside corners come out as round as the bit.' : 'V-carved: sloped walls, sharp corners, as deep as each place is wide.'}</div>
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Board</div></div>${mats}</div>
         ${field('thickness', 'Thickness', 'Measure it.')}
-        ${field('maxDepth', 'Max depth', `The deepest the V-carve goes; wider places get a flat floor there, cleared by an end mill. Blank: half the board, or as far as the V-bit reaches${auto ? `: ${L(auto)}` : ''}.${need}`, true, auto ? fmt(auto) : 'auto')}
+        ${flat ? `<div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">How deep</div><div class="ncc-row-sub">${g.through ? `Through the board and ${L(S.job.throughDepth ?? 0.3, S.units === 'in' ? 3 : 1)} into the spoilboard. Hold the board down all round: the letters are cleared away, not dropped out.` : 'A flat floor, the same depth everywhere.'}</div></div>
+          <div class="ncc-seg" role="group" aria-label="How deep"><button type="button" class="${g.through ? '' : 'sel'}" data-sign-through="">To a depth</button><button type="button" class="${g.through ? 'sel' : ''}" data-sign-through="1">Through</button></div></div>
+        ${g.through ? '' : field('flatDepth', 'Depth', 'From the top of the board.')}
+        ${flatBitNote()}` : field('maxDepth', 'Max depth', `The deepest the V-carve goes; wider places get a flat floor there, cleared by an end mill. Blank: half the board, or as far as the V-bit reaches${auto ? `: ${L(auto)}` : ''}.${need}`, true, auto ? fmt(auto) : 'auto')}
         ${field('lineDepth', 'Line depth', `How deep engraved lines and outlines go${line ? `: ${esc(line.tool.name)}, ${L(line.width)} wide` : ''}.`)}
-        <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">V-bit angle</div><div class="ncc-row-sub">${v ? `Using ${esc(v.tool.name)} (${Math.round(v.tool.angle)}\u00b0). A sharper bit carves deeper for the same width.` : 'The nearest in your Tool Library.'}</div></div>
-          <div class="ncc-seg" role="group" aria-label="V-bit angle">${[30, 60, 90].map((x) => `<button type="button" class="${i.angle === x ? 'sel' : ''}" data-inlay-angle="${x}">${x}\u00b0</button>`).join('')}</div></div>
+        ${flat ? `<div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Two end mills</div><div class="ncc-row-sub">${twoBitsNote(i.twoBits || 'auto')}</div></div>${twoBitsSwitch(i)}</div>` : `<div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">V-bit angle</div><div class="ncc-row-sub">${v ? `Using ${esc(v.tool.name)} (${Math.round(v.tool.angle)}\u00b0). A sharper bit carves deeper for the same width.` : 'The nearest in your Tool Library.'}</div></div>
+          ${angleSwitch(i.angle)}</div>`}
         ${tipField()}
       </div>`;
   }
+  // An end mill sign's bit, and the smallest letters it can cut
+  function flatBitNote() {
+    const p = S.plan?.inlay, op = S.plan?.ops?.find((o) => o.role === 'letters2') || S.plan?.ops?.find((o) => o.role === 'letters');
+    if (!p || p.cut !== 'endmill' || !op) return '';
+    const need = smallest();
+    return `<div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">End mill: ${esc(op.tool.name)}</div><div class="ncc-row-sub">${need ? `${need}. ` : ''}Pick another in Operations.</div></div></div>`;
+  }
+  // How big the drawing (or the letters, when they are all one size) must be for a bit to get everywhere in it
+  function smallest() {
+    const by = S.plan?.inlay?.least;
+    if (!(by > 0)) return '';
+    const up = (v, step) => Math.ceil(v / step - 1e-6) * step;
+    const sizes = S.source === 'text' ? new Set((textEd.wholeDoc()?.ops || []).filter((o) => typeof o.insert === 'string' && o.insert.trim()).map((o) => +o.attributes?.qlsize)) : new Set();
+    const cap = sizes.size === 1 ? [...sizes][0] : 0;
+    if (cap > 0) return `These words in this font can be as small as ${L(up(cap * by, imperial() ? 1.27 : 1), 2)} tall with it`;
+    return by <= 1 ? `The drawing can be as small as ${Math.ceil(by * 100 - 1e-6)} % of this size with it` : `The drawing must be ${Math.ceil(by * 100 - 1e-6)} % of this size for it to get everywhere`;
+  }
+  // The V-bit angles in the Tool Library (30, 60 and 90 when it has none), and the one asked for
+  function angleSwitch(asked) {
+    const own = S.tools.filter((t) => (t.kind === 'vbit' || t.kind === 'chamfer') && t.angle > 0 && t.angle < 180).map((t) => Math.round(t.angle));
+    const list = [...new Set([...(own.length ? own : [30, 60, 90]), Math.round(asked)])].sort((a, b) => a - b);
+    if (list.length > 5) return `<select class="ncc-select" data-inlay-angle-pick aria-label="V-bit angle">${list.map((x) => `<option value="${x}" ${x === Math.round(asked) ? 'selected' : ''}>${x}\u00b0</option>`).join('')}</select>`;
+    return `<div class="ncc-seg" role="group" aria-label="V-bit angle">${list.map((x) => `<button type="button" class="${Math.round(asked) === x ? 'sel' : ''}" data-inlay-angle="${x}">${x}\u00b0</button>`).join('')}</div>`;
+  }
+  const twoBitsSwitch = (i) => `<div class="ncc-seg" role="group" aria-label="Two end mills">${[['auto', 'Auto'], ['on', 'Yes'], ['off', 'No']].map(([v, l]) => `<button type="button" class="${(i.twoBits || 'auto') === v ? 'sel' : ''}" data-inlay-twobits="${v}">${l}</button>`).join('')}</div>`;
 
   const legend = () => ['outside', 'inside', 'pocket', 'online', 'vcarve', 'off'].map((k) => `<span style="white-space: nowrap"><span class="ncc-swatch" style="background: ${CUT_COLORS[k]}"></span> ${esc(N.CUT_NAMES[k])}</span>`).join(' ');
 
@@ -958,7 +1044,7 @@ export function mountApp(root, host, engine) {
   // A V-bit picked in the operations list is the pocket's, the plug's and the surface's: say so, and the way back
   function vbitPickedCard() {
     const id = S.job.toolOverride?.vbit;
-    if (id == null) return '';
+    if (id == null || isFlat(S.job)) return '';
     const t = S.tools.find((x) => x.id === id), spindle = S.job.vbitLoaded === id;
     return `<div class="ncc-card"><div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title">${spindle ? 'V-bit in the spindle' : 'V-bit picked'}: ${esc(t ? t.name : `tool ${id}`)}</div><div class="ncc-row-sub">One V-bit for the pocket, the plug and the surface, so the walls fit. A steeper or wider bit changes how deep and how narrow the walls can be.</div></div><button type="button" class="ncc-btn muted" data-act="vbit-auto">Choose it for me</button></div></div>`;
   }
@@ -1024,10 +1110,10 @@ export function mountApp(root, host, engine) {
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Cut the plug out</div><div class="ncc-row-sub">${{ off: 'No: the lip stays in the board. Saw the plug free inside the cleared lip before gluing: the board beyond it stands as high as the plug\u2019s face and would hold it out of the pocket.', free: 'Along the plug\u2019s foot (the V-bit\u2019s path), so it mates into the pocket as cut.', tabs: 'Along the plug\u2019s foot, leaving 4 tabs to snap or saw.' }[i.cutout] || ''}</div></div>
           <div class="ncc-seg" role="group" aria-label="Cut the plug out">${[['off', 'No'], ['free', 'Cut out'], ['tabs', 'With tabs']].map(([v, l]) => `<button type="button" class="${i.cutout === v ? 'sel' : ''}" data-inlay-cutout="${v}">${l}</button>`).join('')}</div></div>
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">V-bit angle</div><div class="ncc-row-sub">${vbitNote()}</div></div>
-          <div class="ncc-seg" role="group" aria-label="V-bit angle">${[30, 60, 90].map((v) => `<button type="button" class="${i.angle === v ? 'sel' : ''}" data-inlay-angle="${v}">${v}\u00b0</button>`).join('')}</div></div>
+          ${angleSwitch(i.angle)}</div>
         ${tipField()}
         <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">Two end mills</div><div class="ncc-row-sub">${twoBitsNote(i.twoBits || 'auto')}</div></div>
-          <div class="ncc-seg" role="group" aria-label="Two end mills">${[['auto', 'Auto'], ['on', 'Yes'], ['off', 'No']].map(([v, l]) => `<button type="button" class="${(i.twoBits || 'auto') === v ? 'sel' : ''}" data-inlay-twobits="${v}">${l}</button>`).join('')}</div></div>
+          ${twoBitsSwitch(i)}</div>
       </div>
       <div class="ncc-card">
         <div class="ncc-label">The two boards</div>
@@ -1095,7 +1181,12 @@ export function mountApp(root, host, engine) {
     const made = madeNote();
     const opened = [...S.openNotes, ...(made ? [{ bad: true, text: made }] : [])].map((x) => `<div class="ncc-hint ${x.bad ? 'bad' : ''}">${x.bad ? ICONS.warn : ICONS.info}<span>${esc(x.text)}</span></div>`).join('');
     if (!S.plan) return slow + opened;
-    return slow + opened + S.plan.warnings.map((x) => `<div class="ncc-hint ${x.kind === 'notool' ? 'bad' : ''}">${x.kind === 'notool' ? ICONS.warn : ICONS.info}<span>${esc(x.text)}${x.kind === 'lip' ? ` <button type="button" class="ncc-link" data-lip="${x.pad}">Use it</button>` : x.kind === 'twobits' ? ` <button type="button" class="ncc-link" data-inlay-twobits="on">Use it</button>` : ''}</span></div>`).join('');
+    // (a sign cut through: middles that fall out are as red as a missing tool, but don't hold the program back)
+    const red = (x) => x.kind === 'notool' || x.kind === 'loose';
+    const more = (x) => { const op = x.kind === 'small' && S.plan.ops.find((o) => o.role === 'letters'); const need = op && x.scale ? smallest() : ''; return need ? ` ${need}. Or pick a smaller bit in Operations.` : ''; };
+    const w = isSign(S.job) && !isFlat(S.job) ? widerNow() : null, mins = (s) => (s < 90 ? `${Math.round(s)} s` : `${(s / 60).toFixed(s < 600 ? 1 : 0)} min`);
+    const wider = w ? `<div class="ncc-hint">${ICONS.info}<span>The strokes are wider than this V-bit, so it leaves a flat floor ${S.plan.ops.some((o) => o.role === 'clear' && o.enabled) ? 'that an end mill clears' : 'and shaves it in rings'}. The ${esc(w.name)} cuts the whole V down the middle: about ${mins(w.seconds)} instead of ${mins(w.was)}, up to ${L(w.deep, S.units === 'in' ? 3 : 1)} deep instead of ${L(w.wasDeep, S.units === 'in' ? 3 : 1)}, with no flat floor. <button type="button" class="ncc-link" data-act="wider">Use it</button></span></div>` : '';
+    return slow + opened + wider + S.plan.warnings.map((x) => `<div class="ncc-hint ${red(x) ? 'bad' : ''}">${red(x) ? ICONS.warn : ICONS.info}<span>${esc(x.text)}${more(x)}${x.kind === 'loose' && S.source === 'text' ? ' <button type="button" class="ncc-link" data-act="stencil">Use Allerta Stencil</button>' : ''}${x.kind === 'lip' ? ` <button type="button" class="ncc-link" data-lip="${x.pad}">Use it</button>` : x.kind === 'twobits' ? ` <button type="button" class="ncc-link" data-inlay-twobits="on">Use it</button>` : ''}</span></div>`).join('');
   }
 
   let shownPart = null;
@@ -1108,7 +1199,7 @@ export function mountApp(root, host, engine) {
     // Two even columns: what the stock is on the left, where zero is on the right
     return `
       <div class="ncc-col ncc-half">
-        <div class="ncc-card">${partSwitch()}<div class="ncc-row-sub">${{ pocket: 'The pocket is cut in this board, face up.', plug: 'The plug is cut in this board from its face, mirrored left to right: turn it over to glue it in.', surface: 'After the plugs are glued in: this takes their backing and the surface gap off, flush with the pocket board. Its thickness is the pocket board\u2019s (Z zero on its surface); the wood it cuts is the plug board\u2019s backing, so the wood here is the plug\u2019s.', sign: 'The sign is carved in this board, face up.' }[j.inlayPart]}</div></div>
+        <div class="ncc-card">${partSwitch()}<div class="ncc-row-sub">${{ pocket: 'The pocket is cut in this board, face up.', plug: 'The plug is cut in this board from its face, mirrored left to right: turn it over to glue it in.', surface: 'After the plugs are glued in: this takes their backing and the surface gap off, flush with the pocket board. Its thickness is the pocket board\u2019s (Z zero on its surface); the wood it cuts is the plug board\u2019s backing, so the wood here is the plug\u2019s.', sign: 'The sign is cut in this board, face up.' }[j.inlayPart]}</div></div>
         <div class="ncc-card ncc-mat-card"><div class="ncc-label">Material</div><div class="ncc-picks ncc-mats">${mats}</div></div>
         <div class="ncc-card">
           <div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title">Stock</div><div class="ncc-row-sub">${esc(PART_NAMES[j.inlayPart])}: the cut area and ${L(j.inlay.margin)} on every side.</div></div></div>
@@ -1291,7 +1382,7 @@ export function mountApp(root, host, engine) {
   }
 
   // ---------- playback ----------
-  const PLAY = { ops: [], moves: null, opOf: null, cum: null, total: 0, t: 0, i: 1, playing: false, speed: 5, hm: null, stamps: [], colors: [], cursor: null, goal: null };
+  const PLAY = { ops: [], runs: [], moves: null, opOf: null, cum: null, total: 0, t: 0, i: 1, playing: false, speed: 5, hm: null, stamps: [], colors: [], cursor: null, goal: null };
 
   function playbar() {
     if (!S.result) return '';
@@ -1301,8 +1392,8 @@ export function mountApp(root, host, engine) {
     const cur = ops[Math.max(0, PLAY.opIndexAt?.(PLAY.t) ?? 0)];
     return `<button class="ncc-playbtn" type="button" data-act="play" aria-label="${PLAY.playing ? 'Pause' : 'Play'}">${PLAY.playing ? ICONS.pause : ICONS.play}</button>
       <div class="ncc-track">
-        <div class="ncc-bar" data-scrub role="slider" aria-label="Position in the program" aria-valuemin="0" aria-valuemax="${Math.round(total)}" aria-valuenow="${Math.round(PLAY.t)}">
-          ${ops.map((o) => `<i style="width: ${((o.seconds || 0) / total) * 100}%; background: ${OP_COLORS[o.kind]}"></i>`).join('')}
+        <div class="ncc-bar" data-scrub ${PLAY.runs.length > 60 ? 'style="gap: 0"' : ''} role="slider" aria-label="Position in the program" aria-valuemin="0" aria-valuemax="${Math.round(total)}" aria-valuenow="${Math.round(PLAY.t)}">
+          ${PLAY.runs.map((r) => `<i style="width: ${(r.seconds / total) * 100}%; background: ${OP_COLORS[p.ops[r.oi].kind]}"></i>`).join('')}
           <b style="width: ${(PLAY.t / total) * 100}%"></b><em style="left: ${(PLAY.t / total) * 100}%"></em>
         </div>
         <div class="ncc-row" style="font-size: 12px; color: var(--color-text-secondary)"><span data-pb="step">${stepText(ops, cur)}</span><span class="ncc-mono" data-pb="clock">${clock(PLAY.t)} / ${clock(total)}</span></div>
@@ -1343,9 +1434,11 @@ export function mountApp(root, host, engine) {
     PLAY.moves = new Float32Array(n * 4); PLAY.opOf = new Uint16Array(n); PLAY.cum = new Float64Array(n);
     let k = 0, t = 0, prev = null;
     const rapid = S.maxRapid || 5000;
-    for (const o of ops) {
-      const oi = p.ops.indexOf(o);
-      for (let i = 0; i < o.track.length; i += 4, k++) {
+    // In the order they run: a sign goes from operation to operation letter by letter (p.order: stretches of moves)
+    PLAY.runs = (p.order || p.ops.map((o, i) => [i, 0, Infinity])).filter(([oi]) => ops.includes(p.ops[oi])).map(([oi, from, to]) => ({ oi, from, to, seconds: 0 }));
+    for (const run of PLAY.runs) {
+      const { oi } = run, o = p.ops[oi], t0 = t;
+      for (let i = run.from * 4; i < Math.min(o.track.length, run.to * 4); i += 4, k++) {
         PLAY.moves.set(o.track.subarray(i, i + 4), k * 4);
         PLAY.opOf[k] = oi;
         if (prev) {
@@ -1355,6 +1448,7 @@ export function mountApp(root, host, engine) {
         prev = [o.track[i], o.track[i + 1], o.track[i + 2]];
         PLAY.cum[k] = t;
       }
+      run.seconds = t - t0;
     }
     PLAY.total = t;
     PLAY.opIndexAt = (time) => { const i = Math.min(n - 1, lowerBound(PLAY.cum, time)); return ops.indexOf(p.ops[PLAY.opOf[i]]); };
@@ -1418,8 +1512,8 @@ export function mountApp(root, host, engine) {
     while (PLAY.i < n && PLAY.cum[PLAY.i] <= t) {
       if ((++count & 31) === 0 && performance.now() > deadline) { PLAY.cutT = PLAY.cum[PLAY.i - 1]; return [j0, j1, false]; }
       // The stock as it is at each operation's start and every tenth of the
-      // program: going back replays only from the nearest
-      if (!PLAY.cursor && (PLAY.opOf[PLAY.i] !== PLAY.opOf[PLAY.i - 1] || Math.floor((PLAY.cum[PLAY.i] / PLAY.total) * 10) > Math.floor((PLAY.cum[PLAY.i - 1] / PLAY.total) * 10))) snapshot();
+      // program: going back replays only from the nearest (a sign changes operation for every letter: only the tenths)
+      if (!PLAY.cursor && ((PLAY.runs.length <= PLAY.ops.length && PLAY.opOf[PLAY.i] !== PLAY.opOf[PLAY.i - 1]) || Math.floor((PLAY.cum[PLAY.i] / PLAY.total) * 10) > Math.floor((PLAY.cum[PLAY.i - 1] / PLAY.total) * 10))) snapshot();
       const a = PLAY.cursor || moveAt(PLAY.i - 1), b = moveAt(PLAY.i), oi = PLAY.opOf[PLAY.i];
       if (!b.r) { N.cutMoveExact(hm, S.result.plan.ops[oi].tool, a, b, oi); touch(a, b, oi); }
       PLAY.cursor = null;
@@ -1535,8 +1629,8 @@ export function mountApp(root, host, engine) {
     for (const btn of bar.querySelectorAll('[data-speed]')) btn.classList.toggle('sel', +btn.dataset.speed === PLAY.speed);
   }
 
-  // Operations that go below the stock's bottom, other than a cut-out (which goes through on purpose)
-  const tooDeep = (p) => p.ops.filter((o) => o.enabled && o.kind !== 'cutout' && o.zBottom < (p.stock.bottom ?? 0) - 1e-6);
+  // Operations that go below the stock's bottom, other than a cut-out or a sign cut through (which go there on purpose)
+  const tooDeep = (p) => p.ops.filter((o) => o.enabled && o.kind !== 'cutout' && !o.through && o.zBottom < (p.stock.bottom ?? 0) - 1e-6);
 
   // The whole program cut once, up front, for the checks.
   function runChecks(p) {
@@ -1561,6 +1655,7 @@ export function mountApp(root, host, engine) {
       // Below the board's bottom (the cut-out aside, which is meant to): the board is too thin for its cut
       const deep = tooDeep(p);
       if (deep.length) items.push({ state: 'bad', text: `${deep.map((o) => o.label).join(', ')} go${deep.length > 1 ? '' : 'es'} below the bottom of the ${L(p.stock.thickness)} board, into the spoilboard. Use thicker wood or a shallower depth.` });
+      if (p.ops.some((o) => o.through && o.enabled)) items.push({ state: 'ok', text: `The cut goes ${L(p.job.throughDepth ?? 0.3, S.units === 'in' ? 3 : 1)} into the spoilboard` });
       const cut = p.ops.find((o) => o.kind === 'cutout' && o.enabled);
       if (cut) items.push({ state: 'ok', text: `The cut-out goes ${L(p.job.throughDepth, S.units === 'in' ? 3 : 1)} into the spoilboard${p.job.tabs.enabled ? `, with ${p.job.tabs.count} tabs` : ''}` });
       if (p.warnings.some((w) => w.kind === 'undercut')) items.push({ state: 'info', text: 'Some features are on the other side. Cut this side, then turn the part over and make a program for that side. Pins (the Spoilboard Toolbox plugin can set them up) put it back in the same place.' });
@@ -1572,6 +1667,8 @@ export function mountApp(root, host, engine) {
   // ---------- events ----------
   // The red warnings of a plan: what holds the next step back
   function badsOf(plan) { return (plan?.warnings || []).filter((x) => x.kind === 'notool'); }
+  // A new angle asked for: the bit picked before no longer stands
+  function askAngle(v) { S.job.inlay.angle = v; delete S.job.toolOverride.vbit; S.job.vbitAuto = true; return changed(); }
   // Bring the first red warning into sight
   function showBad() {
     const el = root.querySelector('.ncc-body .ncc-hint.bad');
@@ -1678,7 +1775,7 @@ export function mountApp(root, host, engine) {
     if (d.inlayCutout) { S.job.inlay.cutout = d.inlayCutout; return changed(); }
     if (d.inlayTwobits) { S.job.inlay.twoBits = d.inlayTwobits; return changed(); }
     if (d.inlayDepthby) { S.job.inlay.depthBy = d.inlayDepthby; return changed(); }
-    if (d.inlayAngle) { S.job.inlay.angle = +d.inlayAngle; delete S.job.toolOverride.vbit; S.job.vbitAuto = true; return changed(); } // a new angle asked for: the bit picked before no longer stands
+    if (d.inlayAngle) return askAngle(+d.inlayAngle);
     if (d.act === 'save-both') return saveBoth(t);
     if (d.act === 'text-new') return openText();
     if (d.act === 'open-file') return root.querySelector('[data-file]')?.click();
@@ -1690,7 +1787,11 @@ export function mountApp(root, host, engine) {
       if (!S.job) return render();
       return (m === 'sign') === isSign(S.job) ? render() : setPart(m === 'sign' ? 'sign' : 'pocket');
     }
+    if (d.signCut) { S.job.inlay.sign.cut = d.signCut === 'endmill' ? 'endmill' : 'vbit'; return changed(); }
+    if (d.signThrough !== undefined) { S.job.inlay.sign.through = !!d.signThrough; return changed(); }
+    if (d.act === 'stencil') return textEd.setFont('allerta-stencil');
     if (d.act === 'show-bad') return showBad();
+    if (d.act === 'wider' && widerNow()) { S.job.toolOverride = { ...S.job.toolOverride, vbit: S.wider.id }; delete S.job.vbitLoaded; S.job.inlay.angle = S.wider.angle; S.wider = null; return changed(); }
     if (d.act === 'vbit-auto') { delete S.job.toolOverride.vbit; S.job.vbitAuto = true; return changed(); }
     if (d.zero) { S.job.zero.xy = d.zero; return changed(); }
     if (d.z) { S.job.zero.z = d.z; savePrefs({ zeroZ: d.z }); return changed(); }
@@ -1788,6 +1889,7 @@ export function mountApp(root, host, engine) {
     if (t.matches('[data-recent]')) return t.value && openRecent(t.value);
     if (t.matches('[data-program]')) return t.value && openFromManager(t.value);
     // A V-bit's flat tip (blank or 0: a perfect point): the tool's own, for every drawing
+    if (t.dataset.inlayAnglePick !== undefined) return askAngle(+t.value);
     if (t.dataset.tip !== undefined) {
       const bit = S.tools.find((x) => String(x.id) === t.dataset.tip), v = t.value.trim() ? textToMm(t.value, imperial()) : 0;
       if (!bit || v == null || !Number.isFinite(v) || v < 0) return render();

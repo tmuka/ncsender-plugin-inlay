@@ -35,9 +35,10 @@ if (typeof document === 'undefined') {
   };
 
   // One engine for every time the dialog opens
-  const engineFor = (host) => (NcCut.engine ||= startEngine(host));
+  const engineFor = (host) => (NcCut.engine ||= startEngine());
 
-  async function startEngine(host) {
+  // A worker with its own engine: call(type, args), or null when workers are blocked
+  async function startWorker() {
     let worker = null;
     try {
       worker = new Worker(URL.createObjectURL(new Blob([NcCut.source || ''], { type: 'text/javascript' })));
@@ -60,6 +61,13 @@ if (typeof document === 'undefined') {
       if (ok) { call.worker = worker; return call; }
       worker.terminate();
     }
+    return null;
+  }
+
+  async function startEngine() {
+    const call = await startWorker();
+    // side(): a second one for work that may be dropped at any moment (its worker is ended), so the plan never waits
+    if (call) { call.side = startWorker; return call; }
     // Workers blocked: run in the page
     const handle = createEngine();
     await handle({ type: 'init' });
