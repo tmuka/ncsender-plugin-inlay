@@ -74,6 +74,23 @@ Corners: a V-bit following the offset outline cuts sharp corners where the drawi
 arc round a convex corner of the path). The end mill leaves rounded corners at the *floor* edge of the pocket
 only where F is tighter than its radius; the V-bit pass reaches those.
 
+## A V-bit's flat tip
+
+(2026-12-25, `tool.tip`, kept by tool in the plugin's settings as `tips`.) A real V-bit ends in a flat, r = tip / 2 across the
+middle. Its sides are those of a perfect cone whose point is h = r / k below the flat. So the plan is made with that perfect
+cone and each V-bit move is lifted by h (`lift`): the walls are exactly as before. What the missing point leaves is dealt with:
+
+- The drawing is opened and closed by r first (`tipShape`): the flat can't enter a stroke or a corner tighter than itself, nor a
+  gap between two letters on the plug. Both parts use that outline. A sign is only opened.
+- Pocket floor: the V-bit's rings go to the full depth once the flat is r off the wall. The wall's foot keeps a step h high, so the
+  glue gap must be at least h + RIDGE (warned, kind 'gap').
+- Plug wall: the flat runs r outside the foot at the foot's depth (h further down the same slope), so the wall reaches the foot.
+- Narrow grooves end in a flat h short of a point; the plug's ridges get their tops taken off by h along their centre lines
+  (`inlaytop`), or the plug would stand on them.
+
+Simulated and put together (E and L, L, star, stripes; 60 and 90 degrees), the seam left open is as with a perfect point (0.05 mm on a
+0.05 mm grid) for tips of 0.1 to 0.3 mm; the same bits with the tip ignored leave 0.09 to 0.20 mm.
+
 ## What is reused from ncCut2D
 
 Readers (DXF, SVG, PDF, AI), geometry (Clipper offsets), the pocket and finishing-wall toolpaths, V-bit tool
@@ -90,10 +107,17 @@ the wizard, remembered drawings, Save to File Manager.
 
 ## Output files
 
-Two programs: `<name> - pocket.nc` and `<name> - plug.nc`. With Save to File Manager on, both go to
-File Manager › inlays. Re-opening: either program carries the drawing and the settings in a comment block
-(compressed), so opening one brings back the pair. Not built yet: first check how QuickCut stores its re-openable
-files and do it the same way. (The same block would let ncCut2D reopen a drawing on the Pi: the tabled idea there.)
+Two programs and Surface: `<name> - pocket.nc`, `<name> - plug.nc`, `<name> - surface.nc`. With Save to File Manager on, they go
+to File Manager › inlays.
+
+**Reopening** (2026-12-25, `src/core/saved.js`): every program carries the project it was made from between the last retract and
+M30, in comment lines: the drawing's file (or the text's delta), scale and turns, the job, the names of the tools picked, the
+V-bit used and its tip width. zlib (its checksum refuses a damaged block), then letters only, 32 of them, 5 bits each: ncSender
+and the firmwares look for M6, T5, G54 and the like, some without leaving comments out first, and none can be spelled without
+a digit. Up to 400,000 letters (5200 lines); a bigger drawing is left out and the dialog says so. What is read back is
+taken as settings only (plain numbers and words), since a program can come from anyone. The V-bit is stored as picked, so the
+one in the spindle doesn't replace it; a tool is matched by its name as well as its id. A font of the user's own is
+named, not stored: without it the text is a problem that holds Next back.
 
 ## Built so far (2026-12-16)
 

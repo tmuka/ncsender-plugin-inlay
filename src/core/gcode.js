@@ -38,7 +38,7 @@ const ZERO_NAMES = {
 };
 
 export function gcode(p, opts = {}) {
-  const { name = 'part', numbering = 'slot', safeZHeightMm = null, safeZCommand = false, spindleDelay = 3 } = opts;
+  const { name = 'part', numbering = 'slot', safeZHeightMm = null, safeZCommand = false, spindleDelay = 3, saved = null } = opts;
   // safeZCommand: ncSender runs $SAFEZ (see ncsender.js), so the retract
   // follows its Safe Z setting when the program runs. Older ones get the
   // height written in.
@@ -54,11 +54,11 @@ export function gcode(p, opts = {}) {
   // An inlay's pocket and plug fit only when cut from the same settings: they're written in each program
   if (p.inlay && p.job.inlay && p.inlay.part === 'sign') {
     const v = p.ops.find((o) => o.role === 'vbit')?.tool, ln = p.ops.find((o) => o.role === 'line');
-    if (v) lines.push(comment(`Sign: V-carved ${num(p.inlay.d)} mm deep at most (by width), ${v.name} (${num(v.angle)} deg)`));
+    if (v) lines.push(comment(`Sign: V-carved ${num(p.inlay.deep)} mm deep at most (by width), ${v.name} (${num(v.angle)} deg${v.tip > 0 ? `, ${num(v.tip)} mm tip` : ''})`));
     if (ln) lines.push(comment(`Sign: lines ${num(ln.zTop - ln.zBottom)} mm deep, ${ln.tool.name}`));
   } else if (p.inlay && p.job.inlay) {
     const v = p.ops.find((o) => o.role === 'vbit')?.tool, i = p.job.inlay;
-    lines.push(comment(`Inlay: pocket ${num(p.inlay.d)} mm deep${p.inlay.byWidth ? ' at most (by width)' : ''}${v ? `, ${v.name} (${num(v.angle)} deg)` : ''}, glue gap ${num(i.gap)} mm, surface gap ${num(i.extra)} mm`));
+    lines.push(comment(`Inlay: pocket ${num(p.inlay.deep)} mm deep${p.inlay.byWidth ? ' at most (by width)' : ''}${v ? `, ${v.name} (${num(v.angle)} deg${v.tip > 0 ? `, ${num(v.tip)} mm tip` : ''})` : ''}, glue gap ${num(i.gap)} mm, surface gap ${num(i.extra)} mm`));
   }
   const ops = p.ops.filter((o) => o.enabled && o.moves && o.moves.length);
   for (const t of [...new Map(ops.map((o) => [o.tool.id, o.tool])).values()]) lines.push(comment(`T${toolNumber(t, numbering)}: ${t.name}, ${num(t.diameter)} mm`));
@@ -110,7 +110,11 @@ export function gcode(p, opts = {}) {
       mode = g; last = { x, y, z };
     }
   }
-  lines.push('M5', safeZ, 'M30', '');
+  lines.push('M5', safeZ);
+  // The project itself (saved.js), once the cutting is done and before the program ends: nothing after M30 is sure
+  // to be kept or read
+  if (saved) lines.push(...saved);
+  lines.push('M30', '');
   return lines.join('\n');
 }
 

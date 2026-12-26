@@ -38,7 +38,7 @@ export function toolStamp(tool, cell) {
     if (tool.kind === 'ball') dz = r - Math.sqrt(Math.max(0, r * r - dd * dd));
     else if (tool.kind === 'vbit' || tool.kind === 'chamfer' || tool.kind === 'drill') {
       const half = ((tool.angle || (tool.kind === 'drill' ? 118 : 90)) * Math.PI) / 360;
-      dz = dd / Math.tan(half);
+      dz = Math.max(0, dd - (tool.tip || 0) / 2) / Math.tan(half); // (a V-bit's flat tip)
     }
     out.push(i, j, dz, d);
   }
@@ -96,7 +96,7 @@ export function cutMoveExact(hm, tool, a, b, opIndex) {
   const r = (tool.kind === 'threadmill' ? tool.neck : tool.diameter) / 2, cell = hm.cell, rc = r / cell;
   const tip = tool.kind === 'ball' ? (d) => r - Math.sqrt(Math.max(0, r * r - d * d))
     : (tool.kind === 'vbit' || tool.kind === 'chamfer' || tool.kind === 'drill')
-      ? ((t) => (d) => d / t)(Math.tan(((tool.angle || (tool.kind === 'drill' ? 118 : 90)) * Math.PI) / 360))
+      ? ((t, f) => (d) => Math.max(0, d - f) / t)(Math.tan(((tool.angle || (tool.kind === 'drill' ? 118 : 90)) * Math.PI) / 360), (tool.tip || 0) / 2)
       : () => 0;
   const flat = !tool.kind || tool.kind === 'flat' || tool.kind === 'surfacing' || tool.kind === 'threadmill';
   const { h, sx, sy, wx, wy, gap, deep, nx, ny } = hm;
