@@ -3,6 +3,7 @@
 // M30, so it runs the same on grblHAL, FluidNC and classic Grbl. A pen or
 // drag knife doesn't spin: no M3 (or wait) for it.
 import { toolNumber, spins, MATERIALS, FINISHES } from './tools.js';
+import { cutRuns } from './order.js';
 
 const num = (v) => {
   const s = (Math.round(v * 1000) / 1000).toFixed(3).replace(/\.?0+$/, '');
@@ -62,7 +63,7 @@ export function gcode(p, opts = {}) {
     const v = p.ops.find((o) => o.role === 'vbit')?.tool, i = p.job.inlay;
     lines.push(comment(`Inlay: pocket ${num(p.inlay.deep)} mm deep${p.inlay.byWidth ? ' at most (by width)' : ''}${v ? `, ${v.name} (${num(v.angle)} deg${v.tip > 0 ? `, ${num(v.tip)} mm tip` : ''})` : ''}, glue gap ${num(i.gap)} mm, surface gap ${num(i.extra)} mm`));
   }
-  const ops = p.ops.filter((o) => o.enabled && o.moves && o.moves.length);
+  const steps = cutRuns(p), ops = steps.map((s) => s.op), said = new Set();
   for (const t of [...new Map(ops.map((o) => [o.tool.id, o.tool])).values()]) lines.push(comment(`T${toolNumber(t, numbering)}: ${t.name}, ${num(t.diameter)} mm`));
   lines.push('G21 G90 G94 G17');
 
@@ -73,7 +74,7 @@ export function gcode(p, opts = {}) {
   // one retyped from an end mill carries it. It only ever raises Z.
   const top = Number.isFinite(s.top) ? s.top : (Number.isFinite(s.bottom) ? s.bottom : 0) + s.thickness;
   let tool = null, last = {}, feed = null, mode = null, floor = -Infinity;
-  for (const op of ops) {
+  for (const { op, moves } of steps) {
     if (!tool || op.tool.id !== tool.id) {
       if (tool) lines.push('M5');
       lines.push(safeZ, `M6 T${toolNumber(op.tool, numbering)}`, comment(op.tool.name));
@@ -85,8 +86,10 @@ export function gcode(p, opts = {}) {
       } else lines.push(comment('No spindle: this tool does not spin'));
       last = {}; feed = null; mode = null;
     }
-    lines.push(comment(`${op.label}${op.detail ? ': ' + op.detail : ''}`));
-    for (const m of op.moves) {
+    // (a sign goes back to an operation for each letter: its details once)
+    lines.push(comment(`${op.label}${op.detail && !said.has(op) ? ': ' + op.detail : ''}`));
+    said.add(op);
+    for (const m of moves) {
       const x = num(m.x - z0.x), y = num(m.y - z0.y), z = num(Math.max(m.z, floor) - z0.z);
       // A rapid never moves sideways and down at once: across first, then
       // down (going up: up first). After a tool change Z is unknown, so the
@@ -124,18 +127,18 @@ export function gcode(p, opts = {}) {
 // plus the spindle wait at each tool change.
 export function runTime(p, { maxRapid = 5000, spindleDelay = 3, toolChange = 30 } = {}) {
   let sec = 0, prev = null, tool = null;
-  for (const op of p.ops) {
-    if (!op.enabled || !op.moves) continue;
+  for (const op of p.ops) if (op.enabled && op.moves) op.seconds = 0;
+  for (const { op, moves } of cutRuns(p)) {
     if (!tool || op.tool.id !== tool.id) { sec += (spins(op.tool) ? spindleDelay : 0) + (tool ? toolChange : 0); tool = op.tool; }
     let opSec = 0;
-    for (const m of op.moves) {
+    for (const m of moves) {
       if (prev) {
         const d = Math.hypot(m.x - prev.x, m.y - prev.y, m.z - prev.z);
         opSec += (d / (m.r ? maxRapid : m.f)) * 60;
       }
       prev = m;
     }
-    op.seconds = opSec;
+    op.seconds += opSec;
     sec += opSec;
   }
   return sec;

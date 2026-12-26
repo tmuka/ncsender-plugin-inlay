@@ -6,6 +6,7 @@
 // outer loops and holes.
 import * as C from './clip.js';
 import { FINISHES, tabDefaults } from './tools.js';
+import { placeIn } from './order.js';
 
 const CLEAR = 3; // mm above the stock for moves between cuts
 // Material 3D roughing can leave over the surface: a layer's stair plus the
@@ -23,7 +24,8 @@ export function depthLevels(zTop, zBottom, stepdown) {
 class Path {
   // travel(a, b): how high a rapid from a to b must go (null: the clearance
   // plane). Set, retract() waits for the next goTo, which knows where to.
-  constructor(clearZ) { this.moves = []; this.clearZ = clearZ; this.at = null; this.travel = null; }
+  // near: where the bit was before this path (the next cut is the nearest).
+  constructor(clearZ) { this.moves = []; this.clearZ = clearZ; this.at = null; this.travel = null; this.near = null; }
   rapid(x, y, z) { this.push({ r: true, x, y, z }); }
   feed(x, y, z, f) { this.push({ x, y, z, f }); }
   push(m) {
@@ -652,10 +654,14 @@ function insideProfile(path, loops, r, fd, zTop, zBottom, job, allowance, tabs) 
 // forth, one step-down each way.
 function onLine(path, lines, fd, zTop, zBottom) {
   const left = lines.slice();
+  // (text: one letter's lines before the next letter's)
+  const inText = lines.every((l) => l.order != null);
   while (left.length) {
+    const now = inText ? Math.min(...left.map((l) => l.order)) : null;
     const at = path.at || { x: left[0].pts[0][0], y: left[0].pts[0][1] };
     let best = 0, flip = false, bestD = Infinity;
     left.forEach((l, i) => {
+      if (inText && l.order !== now) return;
       const a = l.pts[0], b = l.pts[l.pts.length - 1];
       const da = Math.hypot(a[0] - at.x, a[1] - at.y), db = l.closed ? Infinity : Math.hypot(b[0] - at.x, b[1] - at.y);
       if (Math.min(da, db) < bestD) { bestD = Math.min(da, db); best = i; flip = db < da; }
@@ -724,25 +730,55 @@ function vRest(path, loops, fd, zTop) {
 // Open paths, each point [x, y, z]: down at the first, through the rest, up (a V-carve's centre lines). Deeper than
 // a step-down, in levels: each pass no lower than its level, back and forth so the tool stays down between them.
 function vOpen(path, loops, fd, zTop, opLevels = null) {
-  for (let pts of nearestFirst(loops.map((l) => [l]), path.at).map((g) => g[0])) {
+  for (const pts of nearestFirst(loops.map((l) => [l]), path.at || path.near).map((g) => g[0])) {
     let low = Infinity;
     for (const q of pts) if (q[2] < low) low = q[2];
     // (the op's levels down to this path's lowest point)
     const levels = opLevels ? [...opLevels.filter((z) => z > low + 1e-6), low] : depthLevels(zTop, low, fd.stepdown);
-    const [x0, y0] = pts[0];
-    path.goTo(x0, y0, zTop);
-    levels.forEach((lv, n) => {
-      const at = (q) => Math.max(q[2], lv);
-      path.feed(pts[0][0], pts[0][1], at(pts[0]), n ? fd.feed : fd.plunge);
-      for (const q of pts.slice(1)) path.feed(q[0], q[1], at(q), fd.feed);
-      pts = pts.slice().reverse();
-    });
+    path.goTo(pts[0][0], pts[0][1], zTop);
+    let prev = null; // the level before
+    for (const lv of levels) {
+      const z = (q) => Math.max(q[2], lv);
+      const todo = prev === null ? [[0, pts.length - 1]] : stillToCut(pts, prev, z, path.clearZ, zTop, fd);
+      // From whichever end is nearer, back and forth
+      const at = path.at, d = (i) => Math.hypot(pts[i][0] - at.x, pts[i][1] - at.y);
+      const back = prev !== null && d(todo[todo.length - 1][1]) < d(todo[0][0]);
+      for (const [i0, i1] of back ? todo.reverse() : todo) {
+        const way = back ? -1 : 1, from = back ? i1 : i0, to = back ? i0 : i1, q = pts[from];
+        if (Math.hypot(q[0] - path.at.x, q[1] - path.at.y) > 1e-6) path.goTo(q[0], q[1], zTop);
+        // Down: through what the level before cut, then into the wood
+        if (prev !== null) path.feed(q[0], q[1], Math.max(q[2], prev), fd.feed);
+        path.feed(q[0], q[1], z(q), fd.plunge);
+        for (let i = from + way; back ? i >= to : i <= to; i += way) path.feed(pts[i][0], pts[i][1], z(pts[i]), fd.feed);
+      }
+      prev = lv;
+    }
     path.retract();
   }
 }
+// The stretches of an open path (from point, to point) deeper than the level before reached: elsewhere it is cut to
+// its depth already. Two of them are run together where going on along the path between them is no slower than
+// lifting over it.
+const LIFT_RAPID = 5000; // mm/min
+function stillToCut(pts, prev, z, clearZ, zTop, fd) {
+  const out = [];
+  for (let i = 1; i < pts.length; i++) {
+    if (Math.min(pts[i - 1][2], pts[i][2]) >= prev - 1e-6) continue;
+    const last = out[out.length - 1];
+    if (last && last[1] === i - 1) last[1] = i; else out.push([i - 1, i]);
+  }
+  for (let k = out.length - 1; k > 0; k--) {
+    const [a, b] = [out[k - 1][1], out[k][0]], p = pts[a], q = pts[b];
+    let run = 0;
+    for (let i = a + 1; i <= b; i++) run += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], z(pts[i]) - z(pts[i - 1]));
+    const lift = (clearZ - z(p) + Math.hypot(q[0] - p[0], q[1] - p[1]) + clearZ - zTop) / LIFT_RAPID + (zTop + 1 - z(q)) / fd.feed;
+    if (run / fd.feed <= lift) { out[k - 1][1] = out[k][1]; out.splice(k, 1); }
+  }
+  return out;
+}
 
 function vContour(path, loops, fd, zTop, zBottom, corners = [], levels = null) {
-  for (const pts of nearestFirst(loops.map((l) => [l]), path.at).map((g) => g[0])) {
+  for (const pts of nearestFirst(loops.map((l) => [l]), path.at || path.near).map((g) => g[0])) {
     const loop = new Loop(pts);
     const mine = new Map();
     for (const w of corners) {
@@ -1132,6 +1168,36 @@ function sweptAt(swept, z, r) {
   return loops;
 }
 
+const V_CUTS = { inlayv: true, inlayrest: true, inlaycentre: true };
+function vCut(path, op, loops, fd, zTop) {
+  if (op.kind === 'inlayv') vContour(path, loops, fd, zTop, op.zBottom, op.corners, op.levels);
+  else if (op.kind === 'inlayrest') vRest(path, loops, fd, zTop);
+  else vOpen(path, loops, fd, zTop, op.levels);
+}
+
+// A V-carved sign: neighbouring operations with one bit, letter by letter: each letter's walls, floor and middles
+// before the next letter. Every operation still has its moves in one list; order: which stretch of them runs when.
+function byLetter(ops, first, count, place, clearZ, setup, order) {
+  const parts = ops.map((op) => {
+    const m = new Map();
+    for (const l of op.loops) { const k = place(l[l.length >> 1]); if (!m.has(k)) m.set(k, []); m.get(k).push(l); }
+    op.moves = [];
+    return m;
+  });
+  let near = null;
+  for (let k = 0; k < count; k++) ops.forEach((op, i) => {
+    const loops = parts[i].get(k);
+    if (!loops) return;
+    const path = new Path(clearZ), { fd, zTop } = setup(op), from = op.moves.length;
+    path.near = near;
+    vCut(path, op, loops, fd, zTop);
+    if (!path.moves.length) return;
+    for (const m of path.moves) op.moves.push(m);
+    order.push([first + i, from, op.moves.length]);
+    if (op.enabled) near = path.at;
+  });
+}
+
 export function toolpaths(p) {
   const clearZ = p.stock.top + CLEAR;
   const swept = []; // 3D layers cut so far: { zFrom, z, area }
@@ -1140,13 +1206,35 @@ export function toolpaths(p) {
   // Without the facing pass the top is still at the stock's height
   const faced = p.ops.some((o) => o.kind === 'face' && o.enabled);
   const surface = faced ? p.analysis.top : p.stock.top;
-  for (const op of p.ops) {
-    const path = new Path(clearZ);
-    const zTop = op.kind !== 'face' && op.zTop >= p.analysis.top - 1e-6 ? Math.max(op.zTop, surface) : op.zTop;
-    const r = op.tool.diameter / 2;
+  const setup = (op) => ({
+    zTop: op.kind !== 'face' && op.zTop >= p.analysis.top - 1e-6 ? Math.max(op.zTop, surface) : op.zTop,
     // What a narrow loop's entry needs (entrySlope): the bit's radius, the
     // machine's acceleration and whether its chips go down
-    const fd = { ...op.feeds, toolR: r, accel: p.limits?.accel || 0, packsChips: !!op.tool.cut };
+    fd: { ...op.feeds, toolR: op.tool.diameter / 2, accel: p.limits?.accel || 0, packsChips: !!op.tool.cut },
+  });
+  // A sign is cut in reading order (letters: its separate parts, in order)
+  const place = p.letters?.length ? placeIn(p.letters) : null;
+  const inOrder = (areas, from) => {
+    if (!place) return nearestFirst(areas, from);
+    const m = new Map();
+    for (const a of areas) { const k = place(a[0][0]); if (!m.has(k)) m.set(k, []); m.get(k).push(a); }
+    return [...m.keys()].sort((x, y) => x - y).flatMap((k) => m.get(k));
+  };
+  const order = [];
+  p.order = null;
+  for (let oi = 0; oi < p.ops.length; oi++) {
+    const op = p.ops[oi];
+    if (place && V_CUTS[op.kind]) {
+      let n = 1;
+      while (p.ops[oi + n] && V_CUTS[p.ops[oi + n].kind] && p.ops[oi + n].tool.id === op.tool.id) n++;
+      byLetter(p.ops.slice(oi, oi + n), oi, p.letters.length, place, clearZ, setup, order);
+      p.order = order;
+      oi += n - 1;
+      continue;
+    }
+    const path = new Path(clearZ);
+    const { zTop, fd } = setup(op);
+    const r = op.tool.diameter / 2;
     const maxFinish = Math.min(op.tool.fluteLength || Infinity, 3 * op.tool.diameter);
     switch (op.kind) {
       case 'face': face(path, p.stock, r, fd, zTop, op.zBottom); break;
@@ -1156,7 +1244,7 @@ export function toolpaths(p) {
       // falls through
       case 'pocket': case 'step':
         // Each separate area (each hole) to full depth before the next
-        for (const area of nearestFirst(C.regions(op.region), path.at)) {
+        for (const area of inOrder(C.regions(op.region), path.at)) {
           const allow = op.rough || op.noWalls ? 0 : allowance; // waste (or walls in waste): no finishing pass
           pocket(path, area, r, fd, zTop, op.zBottom, allow);
           if (allow > 0) for (const tight of unroughed(area, r, allow)) pocket(path, tight, r, fd, zTop, op.zBottom, 0);
@@ -1214,15 +1302,14 @@ export function toolpaths(p) {
       case 'cutout': cutout(path, op.region, r, fd, zTop, op.zBottom, op.tabs === false ? { ...p.job, tabs: { ...p.job.tabs, enabled: false } } : p.job, op.rough ? 0 : allowance); break;
       case 'inside': insideProfile(path, op.loops, r, fd, zTop, op.zBottom, p.job, allowance, op.tabs); break;
       case 'online': case 'vcarve': onLine(path, op.lines, fd, zTop, op.zBottom); break;
-      case 'inlayv': vContour(path, op.loops, fd, zTop, op.zBottom, op.corners, op.levels); break;
-      case 'inlayrest': vRest(path, op.loops, fd, zTop); break;
-      case 'inlaycentre': vOpen(path, op.loops, fd, zTop, op.levels); break;
+      case 'inlayv': case 'inlayrest': case 'inlaycentre': vCut(path, op, op.loops, fd, zTop); break;
       // Edges on the model's top stand on any stock left above it (no
       // facing): the same outline, higher (the cut-out and pockets went
       // through it), so the pass moves up with them
       case 'chamfer': chamfer(path, op.levels.map((l) => (l.z >= p.analysis.top - 1e-6 ? { ...l, z: l.z + surface - p.analysis.top } : l)), fd); break;
     }
     op.moves = path.moves;
+    order.push([oi, 0, op.moves.length]);
   }
   return p;
 }

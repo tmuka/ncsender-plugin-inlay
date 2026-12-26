@@ -491,10 +491,29 @@ export function mountApp(root, host, engine) {
       S.part = r.part;
       remember();
       if (paths) { S.result = r; S.simChecks = null; }
+      if (!paths) widerSoon(performance.now() - started);
     } catch (e) {
       if (seq === planSeq) S.error = e.message || String(e);
     }
     if (seq === planSeq) { S.planning = false; render(); goPending(); }
+  }
+
+  // A V-carved sign: whether a wider V-bit would be faster, asked once the plan has been still for a moment (it plans
+  // and times two or three programs) and kept while nothing that matters changes
+  let widerTimer = 0;
+  function widerSoon(planMs) {
+    clearTimeout(widerTimer);
+    // (not where a plan is slow: the next one would wait behind this)
+    if (planMs > 4000 || !isSign(S.job) || isFlat(S.job) || !S.plan?.inlay?.shapes?.F?.length) { S.wider = null; return; }
+    const seq = planSeq;
+    widerTimer = setTimeout(async () => {
+      if (seq !== planSeq || S.planning) return;
+      const w = await engine('wider', { tools: S.tools, job: { ...S.job, units: S.units }, limits: S.limits }).catch(() => null);
+      if (seq !== planSeq) return;
+      const had = !!S.wider;
+      S.wider = w ? { ...w, seq } : null;
+      if (w || had) render();
+    }, 700);
   }
 
   // ncCAM works in the browser that shows it. On a small computer (a
@@ -1141,7 +1160,9 @@ export function mountApp(root, host, engine) {
     // (a sign cut through: middles that fall out are as red as a missing tool, but don't hold the program back)
     const red = (x) => x.kind === 'notool' || x.kind === 'loose';
     const more = (x) => { const op = x.kind === 'small' && S.plan.ops.find((o) => o.role === 'letters'); const need = op && x.scale ? smallest() : ''; return need ? ` ${need}. Or pick a smaller bit in Operations.` : ''; };
-    return slow + opened + S.plan.warnings.map((x) => `<div class="ncc-hint ${red(x) ? 'bad' : ''}">${red(x) ? ICONS.warn : ICONS.info}<span>${esc(x.text)}${more(x)}${x.kind === 'loose' && S.source === 'text' ? ' <button type="button" class="ncc-link" data-act="stencil">Use Allerta Stencil</button>' : ''}${x.kind === 'lip' ? ` <button type="button" class="ncc-link" data-lip="${x.pad}">Use it</button>` : x.kind === 'twobits' ? ` <button type="button" class="ncc-link" data-inlay-twobits="on">Use it</button>` : ''}</span></div>`).join('');
+    const w = isSign(S.job) && !isFlat(S.job) && S.wider?.seq === planSeq ? S.wider : null, mins = (s) => (s < 90 ? `${Math.round(s)} s` : `${(s / 60).toFixed(s < 600 ? 1 : 0)} min`);
+    const wider = w ? `<div class="ncc-hint">${ICONS.info}<span>The strokes are wider than this V-bit, so it leaves a flat floor and shaves it in rings. The ${esc(w.name)} cuts the whole V down the middle: about ${mins(w.seconds)} instead of ${mins(w.was)}, up to ${L(w.deep, S.units === 'in' ? 3 : 1)} deep instead of ${L(w.wasDeep, S.units === 'in' ? 3 : 1)}, with no flat floor. <button type="button" class="ncc-link" data-act="wider">Use it</button></span></div>` : '';
+    return slow + opened + wider + S.plan.warnings.map((x) => `<div class="ncc-hint ${red(x) ? 'bad' : ''}">${red(x) ? ICONS.warn : ICONS.info}<span>${esc(x.text)}${more(x)}${x.kind === 'loose' && S.source === 'text' ? ' <button type="button" class="ncc-link" data-act="stencil">Use Allerta Stencil</button>' : ''}${x.kind === 'lip' ? ` <button type="button" class="ncc-link" data-lip="${x.pad}">Use it</button>` : x.kind === 'twobits' ? ` <button type="button" class="ncc-link" data-inlay-twobits="on">Use it</button>` : ''}</span></div>`).join('');
   }
 
   let shownPart = null;
@@ -1337,7 +1358,7 @@ export function mountApp(root, host, engine) {
   }
 
   // ---------- playback ----------
-  const PLAY = { ops: [], moves: null, opOf: null, cum: null, total: 0, t: 0, i: 1, playing: false, speed: 5, hm: null, stamps: [], colors: [], cursor: null, goal: null };
+  const PLAY = { ops: [], runs: [], moves: null, opOf: null, cum: null, total: 0, t: 0, i: 1, playing: false, speed: 5, hm: null, stamps: [], colors: [], cursor: null, goal: null };
 
   function playbar() {
     if (!S.result) return '';
@@ -1348,7 +1369,7 @@ export function mountApp(root, host, engine) {
     return `<button class="ncc-playbtn" type="button" data-act="play" aria-label="${PLAY.playing ? 'Pause' : 'Play'}">${PLAY.playing ? ICONS.pause : ICONS.play}</button>
       <div class="ncc-track">
         <div class="ncc-bar" data-scrub role="slider" aria-label="Position in the program" aria-valuemin="0" aria-valuemax="${Math.round(total)}" aria-valuenow="${Math.round(PLAY.t)}">
-          ${ops.map((o) => `<i style="width: ${((o.seconds || 0) / total) * 100}%; background: ${OP_COLORS[o.kind]}"></i>`).join('')}
+          ${PLAY.runs.map((r) => `<i style="width: ${(r.seconds / total) * 100}%; background: ${OP_COLORS[p.ops[r.oi].kind]}"></i>`).join('')}
           <b style="width: ${(PLAY.t / total) * 100}%"></b><em style="left: ${(PLAY.t / total) * 100}%"></em>
         </div>
         <div class="ncc-row" style="font-size: 12px; color: var(--color-text-secondary)"><span data-pb="step">${stepText(ops, cur)}</span><span class="ncc-mono" data-pb="clock">${clock(PLAY.t)} / ${clock(total)}</span></div>
@@ -1389,9 +1410,11 @@ export function mountApp(root, host, engine) {
     PLAY.moves = new Float32Array(n * 4); PLAY.opOf = new Uint16Array(n); PLAY.cum = new Float64Array(n);
     let k = 0, t = 0, prev = null;
     const rapid = S.maxRapid || 5000;
-    for (const o of ops) {
-      const oi = p.ops.indexOf(o);
-      for (let i = 0; i < o.track.length; i += 4, k++) {
+    // In the order they run: a sign goes from operation to operation letter by letter (p.order: stretches of moves)
+    PLAY.runs = (p.order || p.ops.map((o, i) => [i, 0, Infinity])).filter(([oi]) => ops.includes(p.ops[oi])).map(([oi, from, to]) => ({ oi, from, to, seconds: 0 }));
+    for (const run of PLAY.runs) {
+      const { oi } = run, o = p.ops[oi], t0 = t;
+      for (let i = run.from * 4; i < Math.min(o.track.length, run.to * 4); i += 4, k++) {
         PLAY.moves.set(o.track.subarray(i, i + 4), k * 4);
         PLAY.opOf[k] = oi;
         if (prev) {
@@ -1401,6 +1424,7 @@ export function mountApp(root, host, engine) {
         prev = [o.track[i], o.track[i + 1], o.track[i + 2]];
         PLAY.cum[k] = t;
       }
+      run.seconds = t - t0;
     }
     PLAY.total = t;
     PLAY.opIndexAt = (time) => { const i = Math.min(n - 1, lowerBound(PLAY.cum, time)); return ops.indexOf(p.ops[PLAY.opOf[i]]); };
@@ -1464,8 +1488,8 @@ export function mountApp(root, host, engine) {
     while (PLAY.i < n && PLAY.cum[PLAY.i] <= t) {
       if ((++count & 31) === 0 && performance.now() > deadline) { PLAY.cutT = PLAY.cum[PLAY.i - 1]; return [j0, j1, false]; }
       // The stock as it is at each operation's start and every tenth of the
-      // program: going back replays only from the nearest
-      if (!PLAY.cursor && (PLAY.opOf[PLAY.i] !== PLAY.opOf[PLAY.i - 1] || Math.floor((PLAY.cum[PLAY.i] / PLAY.total) * 10) > Math.floor((PLAY.cum[PLAY.i - 1] / PLAY.total) * 10))) snapshot();
+      // program: going back replays only from the nearest (a sign changes operation for every letter: only the tenths)
+      if (!PLAY.cursor && ((PLAY.runs.length <= PLAY.ops.length && PLAY.opOf[PLAY.i] !== PLAY.opOf[PLAY.i - 1]) || Math.floor((PLAY.cum[PLAY.i] / PLAY.total) * 10) > Math.floor((PLAY.cum[PLAY.i - 1] / PLAY.total) * 10))) snapshot();
       const a = PLAY.cursor || moveAt(PLAY.i - 1), b = moveAt(PLAY.i), oi = PLAY.opOf[PLAY.i];
       if (!b.r) { N.cutMoveExact(hm, S.result.plan.ops[oi].tool, a, b, oi); touch(a, b, oi); }
       PLAY.cursor = null;
@@ -1743,6 +1767,7 @@ export function mountApp(root, host, engine) {
     if (d.signThrough !== undefined) { S.job.inlay.sign.through = !!d.signThrough; return changed(); }
     if (d.act === 'stencil') return textEd.setFont('allerta-stencil');
     if (d.act === 'show-bad') return showBad();
+    if (d.act === 'wider' && S.wider) { S.job.toolOverride = { ...S.job.toolOverride, vbit: S.wider.id }; delete S.job.vbitLoaded; S.job.inlay.angle = S.wider.angle; S.wider = null; return changed(); }
     if (d.act === 'vbit-auto') { delete S.job.toolOverride.vbit; S.job.vbitAuto = true; return changed(); }
     if (d.zero) { S.job.zero.xy = d.zero; return changed(); }
     if (d.z) { S.job.zero.z = d.z; savePrefs({ zeroZ: d.z }); return changed(); }

@@ -18,6 +18,7 @@ import { len } from './units.js';
 import { zeroPoint } from './plan2d.js';
 import { toolpaths } from './paths.js';
 import { runTime } from './gcode.js';
+import { cutOrder } from './order.js';
 import { centreLines, Outline, simplifyPath } from './medial.js';
 
 export const INLAY_DEFAULTS = {
@@ -513,9 +514,40 @@ function footprintLip(a, tools, job, limits) {
 // part: 'pocket' | 'plug' | 'surface'. a: analyze2d of the drawing as sized.
 // A blank lip (auto): the plug is planned at PAD, and if a wider lip lets a bigger end mill clear round it a fifth
 // faster (the tip planPart gives), planned again at that width. plan.inlay.pad: the lip used.
+// A V-carved sign whose strokes are wider than its V-bit's cone: the bit stops at a flat floor and shaves it in rings.
+// A wider V-bit in the library that makes the whole V down the middle, when it saves a fifth of the time and a minute:
+// { id, name, angle, deep, wasDeep, seconds, was } or null. (Times from the toolpaths, so asked for after the plan.)
+export function widerVbit(a, tools, job, limits = {}) {
+  if (inlayOf(job).sign.cut === 'endmill') return null;
+  const S = signRegion(a), secs = (p) => runTime(toolpaths(p), { maxRapid: limits.maxRapid || 5000 });
+  if (!S.length) return null;
+  const now = planInlay(a, tools, job, 'sign', limits), used = tools.find((t) => t.id === now.inlay.usedVbit);
+  if (!used || !now.inlay.shapes.F.length || now.warnings.some((w) => w.kind === 'notool')) return null;
+  const cone = (t) => Math.min(now.inlay.dmax0, reachOf(t)) * Math.tan(half(t)), seen = new Set();
+  const wide = tools.filter((t) => t.kind === 'vbit' && t.angle > 0 && t.id !== used.id && reachOf(t) > 0 && cone(t) > cone(used) && !C.offset(S, -cone(t)).length)
+    .sort((x, y) => Math.abs(x.angle - used.angle) - Math.abs(y.angle - used.angle) || x.diameter - y.diameter)
+    .filter((t) => !seen.has(t.angle) && seen.add(t.angle)).slice(0, 3);
+  if (!wide.length) return null;
+  const was = secs(now);
+  let best = null;
+  for (const t of wide) {
+    const p = planInlay(a, tools, { ...job, toolOverride: { ...job.toolOverride, vbit: t.id } }, 'sign', limits);
+    if (p.warnings.some((w) => w.kind === 'notool')) continue;
+    const s = secs(p);
+    // (one of the same angle keeps the look: taken over a faster one)
+    if (s < was * 0.8 && was - s >= 60 && (!best || (s < best.seconds && Math.abs(best.angle - used.angle) > 0.5))) best = { id: t.id, name: t.name, angle: t.angle, deep: p.inlay.deep, wasDeep: now.inlay.deep, seconds: s, was };
+  }
+  return best;
+}
+
 export function planInlay(a, tools, job, part, limits = {}) {
   if (part === 'surface') return planSurface(a, tools, job, limits);
-  if (part === 'sign') return inlayOf(job).sign.cut === 'endmill' ? planFlatSign(a, tools, job, limits) : planPart(a, tools, job, 'sign', limits, 0, false);
+  if (part === 'sign') {
+    const p = inlayOf(job).sign.cut === 'endmill' ? planFlatSign(a, tools, job, limits) : planPart(a, tools, job, 'sign', limits, 0, false);
+    // (the parts of the drawing in the order they are cut: paths.js finishes each before the next)
+    const S = signRegion(a);
+    return S.length ? { ...p, letters: cutOrder(a, S) } : p;
+  }
   const asked = inlayOf(job).pad;
   if (asked != null && asked !== '' && Number.isFinite(+asked)) return planPart(a, tools, job, part, limits, +asked, false);
   const first = planPart(a, tools, job, part, limits, PAD, true);
@@ -606,12 +638,15 @@ function signLines(a, tools, job, { inlay, T, warnings, L, tool: usual }) {
   if (strokes.length) {
     let run = 0;
     for (const s of strokes) for (let q = 1; q < s.pts.length; q++) run += Math.hypot(s.pts[q][0] - s.pts[q - 1][0], s.pts[q][1] - s.pts[q - 1][1]);
-    out.push({ id: `engrave@${T - deep}`, role: 'line', kind: 'online', label: textLines ? 'Engrave the single-line letters' : 'Engrave the lines', tool, zTop: T, zBottom: T - deep, width, lines: strokes.map((s) => ({ pts: s.pts, closed: !!s.closed })), detail: `${what} \u00b7 ${Math.round(run)} mm of line` });
+    out.push({ id: `engrave@${T - deep}`, role: 'line', kind: 'online', label: textLines ? 'Engrave the single-line letters' : 'Engrave the lines', tool, zTop: T, zBottom: T - deep, width, lines: strokes.map((s) => ({ pts: s.pts, closed: !!s.closed, order: s.order ?? null })), detail: `${what} \u00b7 ${Math.round(run)} mm of line` });
   }
   if (edges.length) {
     const inside = halfW > 0 ? C.cleanLoops(C.offset(edges, -halfW), TINY) : edges;
+    // (each letter's place in the text: the smallest outline a groove lies in)
+    const placed = a.shapes.map((s, i) => ({ s, l: a.loops[i] })).filter((x) => x.l && x.s.style === 'outline' && x.s.order != null)
+      .sort((p, q) => Math.abs(C.loopArea(p.l)) - Math.abs(C.loopArea(q.l))).map((x) => ({ order: x.s.order, near: C.offset([x.l], 2 * halfW + 0.05) }));
     if (inside.length < edges.length) warnings.push({ kind: 'thin', text: `Parts of the Outline letters are narrower than the ${isV ? 'V' : 'bit'} (${L(width)}): they are left out. Use a shallower line depth or a finer bit.` });
-    if (inside.length) out.push({ id: `outline@${T - deep}`, role: 'line', kind: 'online', label: 'Outline the letters', tool, zTop: T, zBottom: T - deep, width, lines: inside.map((l) => ({ pts: l, closed: true })), detail: `just inside their edge \u00b7 ${what}` });
+    if (inside.length) out.push({ id: `outline@${T - deep}`, role: 'line', kind: 'online', label: 'Outline the letters', tool, zTop: T, zBottom: T - deep, width, lines: inside.map((l) => ({ pts: l, closed: true, order: placed.find((x) => x.near.some((n) => C.pointInLoop(l[0], n)))?.order ?? null })), detail: `just inside their edge \u00b7 ${what}` });
   }
   return out;
 }
@@ -985,7 +1020,7 @@ function planPart(a, tools, job, part, limits, pad, auto, force = null) {
 
   const analysis = { top: T, size: [stock.width, stock.depth, T] };
   // (deep: the deepest cut, for the user: with no place as wide as the max needs, the flat tip stops h short of d)
-  return { analysis, stock, zero: zeroPoint(stock, pJob.zero), ops, warnings, job: pJob, limits, inlay: { part, k, d, deep: byWidth && d < dp.dmax - 1e-6 ? d - h : d, dmax: dp.dmax, byWidth, pad, padAuto: auto, ring, db: g.db, dm, h, vbit: vbit?.id ?? null, usedVbit: vbit?.id ?? null, shapes: g } };
+  return { analysis, stock, zero: zeroPoint(stock, pJob.zero), ops, warnings, job: pJob, limits, inlay: { part, k, d, deep: byWidth && d < dp.dmax - 1e-6 ? d - h : d, dmax: dp.dmax, dmax0: sign ? inlay.maxDepth : dp.dmax, byWidth, pad, padAuto: auto, ring, db: g.db, dm, h, vbit: vbit?.id ?? null, usedVbit: vbit?.id ?? null, shapes: g } };
 }
 
 // ---- A sign cut with an end mill: straight walls, a flat floor or right through the board (docs/end-mill-signs.md)
