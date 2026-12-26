@@ -501,18 +501,24 @@ export function mountApp(root, host, engine) {
   // A V-carved sign: whether a wider V-bit would be faster, asked once the plan has been still for a moment (it plans
   // and times two or three programs) and kept while nothing that matters changes
   let widerTimer = 0;
+  // (still about what is planned: the same drawing, settings and tools)
+  const widerNow = () => (S.wider?.id != null && S.wider.a === S.a && S.wider.tools === S.tools && S.wider.job === JSON.stringify(S.job) ? S.wider : null);
   function widerSoon(planMs) {
     clearTimeout(widerTimer);
     // (not where a plan is slow: the next one would wait behind this)
     if (planMs > 4000 || !isSign(S.job) || isFlat(S.job) || !S.plan?.inlay?.shapes?.F?.length) { S.wider = null; return; }
-    const seq = planSeq;
+    if (widerNow()) return;
+    const seq = planSeq, about = { a: S.a, tools: S.tools, job: JSON.stringify(S.job) };
     widerTimer = setTimeout(async () => {
       if (seq !== planSeq || S.planning) return;
       const w = await engine('wider', { tools: S.tools, job: { ...S.job, units: S.units }, limits: S.limits }).catch(() => null);
       if (seq !== planSeq) return;
-      const had = !!S.wider;
-      S.wider = w ? { ...w, seq } : null;
-      if (w || had) render();
+      S.wider = w ? { ...w, ...about } : null;
+      if (!w) return;
+      // (drawing the dialog again would drop what is being typed in a field: once that is done)
+      const field = root.getRootNode().activeElement;
+      if (field && root.contains(field) && /^(INPUT|SELECT|TEXTAREA)$/.test(field.tagName)) field.addEventListener('blur', () => setTimeout(() => { if (widerNow() && !S.planning) render(); }, 50), { once: true });
+      else render();
     }, 700);
   }
 
@@ -1160,7 +1166,7 @@ export function mountApp(root, host, engine) {
     // (a sign cut through: middles that fall out are as red as a missing tool, but don't hold the program back)
     const red = (x) => x.kind === 'notool' || x.kind === 'loose';
     const more = (x) => { const op = x.kind === 'small' && S.plan.ops.find((o) => o.role === 'letters'); const need = op && x.scale ? smallest() : ''; return need ? ` ${need}. Or pick a smaller bit in Operations.` : ''; };
-    const w = isSign(S.job) && !isFlat(S.job) && S.wider?.seq === planSeq ? S.wider : null, mins = (s) => (s < 90 ? `${Math.round(s)} s` : `${(s / 60).toFixed(s < 600 ? 1 : 0)} min`);
+    const w = isSign(S.job) && !isFlat(S.job) ? widerNow() : null, mins = (s) => (s < 90 ? `${Math.round(s)} s` : `${(s / 60).toFixed(s < 600 ? 1 : 0)} min`);
     const wider = w ? `<div class="ncc-hint">${ICONS.info}<span>The strokes are wider than this V-bit, so it leaves a flat floor and shaves it in rings. The ${esc(w.name)} cuts the whole V down the middle: about ${mins(w.seconds)} instead of ${mins(w.was)}, up to ${L(w.deep, S.units === 'in' ? 3 : 1)} deep instead of ${L(w.wasDeep, S.units === 'in' ? 3 : 1)}, with no flat floor. <button type="button" class="ncc-link" data-act="wider">Use it</button></span></div>` : '';
     return slow + opened + wider + S.plan.warnings.map((x) => `<div class="ncc-hint ${red(x) ? 'bad' : ''}">${red(x) ? ICONS.warn : ICONS.info}<span>${esc(x.text)}${more(x)}${x.kind === 'loose' && S.source === 'text' ? ' <button type="button" class="ncc-link" data-act="stencil">Use Allerta Stencil</button>' : ''}${x.kind === 'lip' ? ` <button type="button" class="ncc-link" data-lip="${x.pad}">Use it</button>` : x.kind === 'twobits' ? ` <button type="button" class="ncc-link" data-inlay-twobits="on">Use it</button>` : ''}</span></div>`).join('');
   }
@@ -1767,7 +1773,7 @@ export function mountApp(root, host, engine) {
     if (d.signThrough !== undefined) { S.job.inlay.sign.through = !!d.signThrough; return changed(); }
     if (d.act === 'stencil') return textEd.setFont('allerta-stencil');
     if (d.act === 'show-bad') return showBad();
-    if (d.act === 'wider' && S.wider) { S.job.toolOverride = { ...S.job.toolOverride, vbit: S.wider.id }; delete S.job.vbitLoaded; S.job.inlay.angle = S.wider.angle; S.wider = null; return changed(); }
+    if (d.act === 'wider' && widerNow()) { S.job.toolOverride = { ...S.job.toolOverride, vbit: S.wider.id }; delete S.job.vbitLoaded; S.job.inlay.angle = S.wider.angle; S.wider = null; return changed(); }
     if (d.act === 'vbit-auto') { delete S.job.toolOverride.vbit; S.job.vbitAuto = true; return changed(); }
     if (d.zero) { S.job.zero.xy = d.zero; return changed(); }
     if (d.z) { S.job.zero.z = d.z; savePrefs({ zeroZ: d.z }); return changed(); }

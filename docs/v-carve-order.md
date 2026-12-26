@@ -1,6 +1,23 @@
 # V-carved signs: the order they are cut in, and where the time goes
 
-**Status (2026-12-26):** a review with a plan. Nothing here is built yet.
+**Status (2026-12-26): built** (`src/core/order.js`, `byLetter` and `vOpen` in `src/core/paths.js`, `widerVbit` in
+`src/core/inlay.js`). Measured afterwards on the same sign, with the finished board the same as before in simulation:
+
+| V-bit | Before | After |
+| --- | --- | --- |
+| 1/4" 60 degrees | 13.3 min | 12.8 min |
+| 1/4" 90 degrees | 11.4 min | 10.9 min |
+| 11/16" 90 degrees | 8.9 min | 7.6 min |
+| 1-1/4" 120 degrees | 4.7 min | 4.1 min |
+
+- Text is cut in the order it was typed, whatever its angle; a drawing's shapes in rows from the top, unless that means over
+  half again as much travel as going to the nearest next.
+- The plan keeps its list of operations; `p.order` says which stretch of which operation's moves runs when, and the
+  program, the times, the simulation and the playback all follow it (`cutRuns`).
+- Skipping repeat passes applies to an inlay's pocket and plug too. Their order is as it was.
+- The suggestion takes a V-bit of the same angle over a faster one of another, and is not worked out where a plan is slow.
+
+What follows is the review and plan as written before that.
 
 Measured on VERY CREATIVE in Allerta Stencil, 3" (76 mm) letters, 816 mm wide, hardwood, with the V-bits in the Pi's
 Tool Library. Times are worked out from the toolpaths, not timed on the machine.

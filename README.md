@@ -23,6 +23,8 @@ V-bit inlays inside ncSender: one drawing, two programs.
   drawing, so they inlay as any drawing does.
 - **Make: Inlay | Sign.** A sign is one board: V-carved by width (no plug), single-line letters and a drawing's open
   lines engraved, and letters set to Outline followed just inside their edge.
+- **Signs are cut as they read:** text letter by letter as typed, shapes in rows from the top, each finished before the next.
+  When the strokes are wider than the V-bit, a wider one from your Tool Library is suggested, with the time it saves.
 - **A sign cut with an end mill:** straight walls to a flat floor, or right through the board. Made for stencil fonts
   (Allerta Stencil, Stardos Stencil), whose bridges hold the middles of A and O. It says how small the letters can be
   for the bit, which middles would fall out in another font, and when the wood between two cuts is thin.
