@@ -1,11 +1,18 @@
-Fifth beta of **inlays**: see how big your drawing is and where it sits, and center letters of different heights.
+Sixth beta of **inlays**: signs cut with an end mill, V-carving in reading order, your V-bit's real tip, and programs
+that open again.
 
-- **Rulers and size marks** on the drawing, for a file or typed text: rulers that count from X0 Y0 in your units (mm
-  or in), the stock's edge, X0 Y0 with its X and Y arrows, and the width and height of what is cut. In typed text,
-  picking another X0 Y0 moves the rulers with it. For an inlay they count from the pocket's X0 Y0 (the plug is cut
-  mirrored).
-- **Center up and down** in the text editor, beside left, center and right: letters of different heights in a line are
-  centered on the tallest instead of standing on one baseline. Made for monograms with a bigger middle letter.
-- README screenshots.
+- **Signs with an end mill:** in the Sign card, **Cut with** a V-bit or an end mill, to a depth or right through the
+  board. Made for stencil fonts. It picks the fastest end mill that gets into every stroke, and warns when a stroke is
+  too narrow, a letter's middle would fall out or a bridge is thin.
+- **Every V-bit angle you own:** the angle buttons come from your Tool Library (120° and so on), not only 30, 60 and 90.
+- **Signs are cut as they read:** text letter by letter as typed, shapes in rows from the top, each finished before the
+  next. The V-bit no longer goes back over wood it has already cut to depth (inlays too).
+- **A wider V-bit is suggested** for a sign when it saves real time, with its time and depth. **Use it** switches to it.
+- **V-bit tip width:** a real V-bit ends in a small flat, not a point. Enter how wide yours is (the dialog says how to
+  measure it) and the depths allow for it. Left at 0, nothing changes.
+- **Programs open again:** each saved program carries its drawing or text and its settings. Open the .nc file in inlays
+  to change it, on any computer. Programs saved by earlier versions don't have this.
+- **Fixed:** the end mill's finishing pass could cut too deep at once in strokes only a little wider than the bit.
 
-**Beta:** cut your first inlay or sign in scrap. The spindle power figures are estimates not yet checked by a cut.
+**Beta:** cut your first inlay or sign in scrap. End mill signs, the new cutting order and the tip width have been
+checked in simulation, not yet in wood. The spindle power figures are estimates not yet checked by a cut.
