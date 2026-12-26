@@ -55,6 +55,8 @@ export function gcode(p, opts = {}) {
   if (p.inlay && p.job.inlay && p.inlay.part === 'sign') {
     const v = p.ops.find((o) => o.role === 'vbit')?.tool, ln = p.ops.find((o) => o.role === 'line');
     if (v) lines.push(comment(`Sign: V-carved ${num(p.inlay.deep)} mm deep at most (by width), ${v.name} (${num(v.angle)} deg${v.tip > 0 ? `, ${num(v.tip)} mm tip` : ''})`));
+    const flat = p.inlay.cut === 'endmill' && p.ops.find((o) => o.role === 'letters');
+    if (flat) lines.push(comment(`Sign: cut ${p.inlay.through ? `through the board, ${num(p.job.throughDepth ?? 0.3)} mm into the spoilboard` : `${num(p.inlay.deep)} mm deep`}, ${flat.tool.name}`));
     if (ln) lines.push(comment(`Sign: lines ${num(ln.zTop - ln.zBottom)} mm deep, ${ln.tool.name}`));
   } else if (p.inlay && p.job.inlay) {
     const v = p.ops.find((o) => o.role === 'vbit')?.tool, i = p.job.inlay;

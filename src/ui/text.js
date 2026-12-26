@@ -57,7 +57,7 @@ export class TextEditor {
         <span class="ncc-txt-group">${tool('bold', '<b>B</b>', 'Bold')}${tool('italic', '<i>I</i>', 'Italic')}${tool('underline', '<u>U</u>', 'Underline')}</span>
         <span class="ncc-txt-group">${tool('left', alignIcon('left'), 'Align left')}${tool('center', alignIcon('center'), 'Align centre')}${tool('right', alignIcon('right'), 'Align right')}</span>
         <span class="ncc-txt-group">${tool('middle', '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h20" stroke-width="1.5" stroke-dasharray="2 3"/><path d="M4 16V8h3.5v8zM10.5 20V4h4v16zM17.5 16V8H21v8z"/></svg>', 'Center up and down: letters of different heights in a line are centered on the tallest, instead of standing on one baseline')}</span>
-        <span class="ncc-txt-group">${tool('fill', 'V-Carve', 'Carve the letters: by width, as V-carving does (an inlay inlays them)')}${tool('outline', 'Outline', 'Follow the edge of each letter (a sign only)')}</span>
+        <span class="ncc-txt-group">${tool('fill', 'Carve', 'Carve the letters: V-carved, or cut with an end mill if the sign is (an inlay inlays them)')}${tool('outline', 'Outline', 'Follow the edge of each letter (a sign only)')}</span>
       </div>
       <div class="ncc-txt-editor"></div>
       <p class="ncc-txt-hint"></p>`;
@@ -330,6 +330,15 @@ export class TextEditor {
     }
     this.showFormat(name, value);
     this.onChange();
+  }
+  // All the text in one font, whatever is selected
+  async setFont(id) {
+    try {
+      await this.ready(); await this.loadFont(id);
+      const n = this.quill.getLength();
+      if (n > 1) this.quill.formatText(0, n, 'qlfont', id, 'user');
+      this.showFormat(); this.onChange();
+    } catch (err) { this.hint(err.message, true); }
   }
   hint(text, bad = false) {
     const el = this.q('.ncc-txt-hint');

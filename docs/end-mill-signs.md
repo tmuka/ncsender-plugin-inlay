@@ -1,6 +1,6 @@
 # Signs with an end mill: a plan
 
-**Status (2026-12-26):** a plan, nothing built.
+**Status (2026-12-26):** built on branch `feat/end-mill-signs`; simulated, not yet cut in wood.
 
 **Is it sensible? Yes, for signs.** A stencil font is drawn for it: every letter is made of strokes of nearly one width,
 and wood bridges hold the middles of A, O, 8. So an end mill can cut the letters to a flat floor, or right through the
@@ -12,13 +12,14 @@ taper to close the joint; that would be its own project.
 ## What was measured
 
 Both stencil fonts in the plugin, every letter. "Smallest letters": the height of a capital at which the bit still
-enters every part of A-Z and 0-9 (and a-z, where that is the limit) and leaves under 3 % of a letter uncut.
+enters every part of A-Z, a-z and 0-9 and only rounds the strokes' ends (`enters` in `src/core/inlay.js`; its limit was
+set by eye on drawings of what each bit leaves). The dialog works it out for the words typed, often a little less.
 
 | Font | 1/16" bit | 1/8" bit | 1/4" bit | Wood bridges |
 | --- | --- | --- | --- | --- |
 | Allerta Stencil | 21 mm | 41 mm (1.6") | 82 mm (3.2") | 5.5 % of the height (lowercase y 4 %) |
-| Stardos Stencil Bold | 25 mm | 50 mm (2") | 99 mm (3.9") | 3.4 to 6 % (V the thinnest) |
-| Stardos Stencil | 31 mm | 62 mm (2.5") | 125 mm (4.9") | 2 to 6 % (M the thinnest) |
+| Stardos Stencil Bold | 33 mm | 66 mm (2.6") | 132 mm (5.2") | 3.4 to 6 % (V the thinnest) |
+| Stardos Stencil | 40 mm | 79 mm (3.1") | 159 mm (6.3") | 2 to 6 % (M the thinnest) |
 
 - **Loose middles:** none in A-Z, a-z, 0-9 of either font. Only `#` has one. Roboto Bold and Bebas Neue have them in A, B,
   D, O, P, Q, R, 0, 4, 6, 8, 9.
@@ -45,8 +46,7 @@ With **End mill**:
 
 - **Depth**: a number (3 mm to start with), or **Through the board**.
 - The V-bit angle, tip width and Max depth fields go away: they mean nothing here.
-- Under the card, which bit is used and the smallest letters it can cut: "1/8" Compression. Letters about 41 mm or
-  taller with this font."
+- Which bit is used, and the smallest these words can be with it.
 - Line depth stays, for single-line letters and Outline ones.
 
 It works on any drawing's closed shapes, not only text. Steps 2 to 4 stay as they are.
@@ -66,8 +66,10 @@ It works on any drawing's closed shapes, not only text. Steps 2 to 4 stay as the
 - **Settings:** `inlay.sign.cut` ('vbit' as now, or 'endmill'), `sign.flatDepth` (3), `sign.through` (false). Also in
   `src/core/saved.js`'s list of what is read back, so a saved program reopens with them. Old jobs have none: V-bit.
 - **Planner:** `planFlatSign` in `src/core/inlay.js`, called by `planInlay` for a sign set to End mill. Region:
-  `signRegion(a)`. One `pocket` op (role `clear`) and, where it saves time, the second end mill (role `cleanup`).
-  `flatFor` picks the bit; `twoBits`, `lineOps` and their helpers move out of `planPart` so both can call them. Lines
+  `signRegion(a)`. One `pocket` op (role `letters`) and, where it saves time, the second end mill (role `cleanup`).
+  The bit: the three biggest that get
+  everywhere (`enters`) are timed and the fastest is used. `clearing` (`twoBits` and its helpers) and `signLines` moved
+  out of `planPart` so both call them. Lines
   use the small end mill here instead of the V-bit, so the program needs no V-bit at all.
 - **Through** is the same op to `-throughDepth` (0.3 mm into the spoilboard). The whole letter is cleared, so no loose
   strip of wood is left to catch the bit. Following only the outline would save about a quarter on 100 mm letters
