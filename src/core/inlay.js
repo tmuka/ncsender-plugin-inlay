@@ -597,6 +597,7 @@ function signLines(a, tools, job, { inlay, T, warnings, L, tool: usual }) {
   const isV = tool.kind === 'vbit' || tool.kind === 'chamfer', drag = tool.kind === 'pen' || tool.kind === 'drag knife';
   const want = inlay.sign.lineDepth > 0 ? inlay.sign.lineDepth : 1;
   const deep = drag ? Math.min(want, 0.5) : isV ? Math.min(want, reachOf(tool)) : want;
+  if (!isV && !drag && !fluteOk(tool, deep)) warnings.push({ kind: 'notool', text: `${tool.name} is too short for the lines: its flutes are ${L(tool.fluteLength)} long and the line depth is ${L(deep)}.` });
   // The groove's half width at the top: the tip runs this far inside an Outline shape's edge
   const halfW = isV ? tipRadius(tool) + deep * Math.tan(half(tool)) : drag ? 0 : tool.diameter / 2;
   const width = isV ? 2 * halfW : drag ? 0.3 : tool.diameter;
@@ -1003,15 +1004,29 @@ function enters(S, d) {
   if (!memo.has(key)) memo.set(key, C.regions(S).every((region) => {
     const r = d / 2, inner = C.cleanLoops(C.offset(region, -r), 1e-4);
     if (C.regions(inner).length !== 1) return false; // it doesn't fit, or a neck keeps it out of a part
-    const left = C.cleanLoops(C.difference(region, C.offset(inner, r)), 1e-3), total = C.area(region);
-    const lost = C.area(left);
-    // (8 %: chosen by eye on both stencil fonts, where only the strokes' ends come out rounded. Four square corners lose 0.86 r2 however small the shape. A sharp tip loses more, whatever the bit: 2.4 r2 at 30
-    // degrees, 5 r2 at 18; a bigger piece is a stroke it can't enter)
-    return lost <= Math.max(0.08 * total, 0.9 * r * r) && left.every((l) => Math.abs(C.loopArea(l)) <= 5 * r * r);
+    // (0.01 mm over: the offsets' rounding would leave a hairline all round a slanted edge)
+    const lost = C.regions(C.cleanLoops(C.difference(region, C.offset(inner, r + 0.01)), 1e-3)), left = lost.map((g) => C.area(g));
+    // (8 %: chosen by eye on both stencil fonts, where only the strokes' ends come out rounded. Four square corners lose
+    // 0.86 r2 however small the shape. A sharp tip loses more, whatever the bit: 2.4 r2 at 30 degrees, 5 r2 at 18; a
+    // bigger piece, or one nearly as wide as the bit, is a stroke or a serif it can't enter)
+    return left.reduce((x, y) => x + y, 0) <= Math.max(0.08 * C.area(region), 0.9 * r * r) && left.every((x) => x <= 5 * r * r) && lost.every((g) => !C.offset(g, -0.75 * r).length);
   }));
   return memo.get(key);
 }
-// The widest bit that does (to 0.02 mm; at most 25 mm)
+// The drawing as the finest bit cuts it: without its specks, and apart where shapes only touch (letters set tight).
+// Which bit suits the rest is judged on this. specks: whether something in the drawing is lost altogether.
+// scale: the same for the drawing made that much bigger (measured at this size).
+const coarseCache = new WeakMap();
+function coarse(S, scale = 1) {
+  if (scale !== 1 || !coarseCache.has(S)) {
+    const r = LEAST_BIT / 2 / scale, C1 = C.cleanLoops(C.offset(C.offset(S, -r), r), TINY);
+    const got = { S1: C1, specks: C.regions(S).some((g) => C.area(g) > 0.02 && !C.offset(g, -r).length) };
+    if (scale !== 1) return got;
+    coarseCache.set(S, got);
+  }
+  return coarseCache.get(S);
+}
+// The widest bit that cuts all of a drawing (to 0.02 mm; at most 25 mm)
 const widestCache = new WeakMap();
 function widestBit(S) {
   if (!S.length) return 0;
@@ -1023,10 +1038,29 @@ function widestBit(S) {
   }
   return widestCache.get(S);
 }
-// The narrowest wood between two parts of the drawing, when it is under `most` (else null)
+// How much bigger (or, under 1, smaller) a drawing must be for a bit to get everywhere in it. Made bigger, details too
+// fine to count at this size do, so it is measured again at each size until it holds. Null: at no sensible size.
+function scaleFor(S, d) {
+  let s = d / widestBit(coarse(S).S1);
+  for (let n = 0; s > 1 && n < 8; n++) {
+    if (!(s <= 50)) return null;
+    const next = d / widestBit(coarse(S, s).S1);
+    if (next <= s * 1.002) return s;
+    s = next;
+  }
+  return s <= 1 ? s : null;
+}
+// The narrowest wood left between two cuts, when it is under `most` (else null): the drawing grown until two of its
+// parts meet, or one closes on itself and cuts off the wood inside it (a ring held by one bridge)
 function narrowestWood(S, most) {
-  const n = C.regions(S).length, joined = (w) => C.regions(C.cleanLoops(C.offset(S, w / 2), 1e-4)).length < n;
-  if (n < 2 || !joined(most)) return null;
+  const n = C.regions(S).length;
+  const joined = (w) => {
+    const grown = C.regions(C.cleanLoops(C.offset(S, w / 2), 1e-4));
+    if (grown.length < n) return true;
+    const loose = (p) => S.some((l) => C.loopArea(l) < 0 && C.pointInLoop(p, l)); // (wood no bridge held anyway)
+    return grown.some((g) => g.slice(1).some((h) => Math.abs(C.loopArea(h)) > 1 && !loose(h[0])));
+  };
+  if (!n || !joined(most)) return null;
   let lo = 0, hi = most;
   while (hi - lo > 0.05) { const m = (lo + hi) / 2; if (joined(m)) hi = m; else lo = m; }
   return lo;
@@ -1046,27 +1080,28 @@ function planFlatSign(a, tools, job, limits) {
   stock.width = stock.maxX - stock.minX; stock.depth = stock.maxY - stock.minY;
   const text = a.shapes.some((s) => s.layer === 'text-fill'), them = text ? 'letters' : 'shapes';
   const picked = (role) => { const id = job.toolOverride?.[role]; return id != null ? tools.find((t) => t.id === id && t.kind === 'flat') || null : null; };
-  const widest = widestBit(S);
+  const { S1, specks } = coarse(S), widest = widestBit(S1);
   const { opFor, timeOf, twoBits } = clearing({ tools: tools.filter((t) => t.diameter >= LEAST_BIT), material, finish, limits, stock, T, job: pJob });
   const timed = new Map(), secs = (t) => { if (!timed.has(t)) timed.set(t, timeOf([opFor(t, S, depth, false, 'a')])); return timed.get(t); };
-  let bit = null;
+  let bit = null, least = null; // (least: the smallest the drawing can be for the bit used, as a share of this size)
   if (!S.length && !a.shapes.length) warnings.push({ kind: 'empty', text: 'The drawing has nothing to cut.' });
   if (S.length) {
     if (!through && depth >= T - 1e-6) warnings.push({ kind: 'notool', text: `The board (${L(T)}) is no thicker than its cut (${L(depth)}): use thicker wood, a shallower depth, or cut through the board.` });
     // The end mills that cut all of it: the three biggest are timed, and the fastest is used (a bigger one with fewer
-    // flutes can be slower). None: the finest one that gets in anywhere (and it is said)
+    // flutes can be slower). None: the biggest that leaves little more than the finest one would (and it is said)
     const maxD = material === 'aluminum' ? 8 : 12.8;
     const fit = tools.filter((t) => isEndMill(t) && t.diameter >= LEAST_BIT && t.diameter <= maxD).sort((x, y) => y.diameter - x.diameter);
     const long = fit.filter((t) => fluteOk(t, depth));
     const all = long.filter((t, i) => t.diameter <= widest + 1e-6 && long.findIndex((x) => x.diameter === t.diameter) === i).slice(0, 3);
     if (!picked('letters') && all.length > 1) all.sort((x, y) => secs(x) - secs(y));
-    bit = picked('letters') || all[0] || long.filter((t) => C.offset(S, -t.diameter / 2).length).pop() || null;
+    const some = () => {
+      const left = (t) => C.area(C.difference(S, C.offset(C.offset(S, -t.diameter / 2), t.diameter / 2)));
+      const can = long.filter((t, k) => C.offset(S, -t.diameter / 2).length && long.findIndex((x) => x.diameter === t.diameter) === k);
+      const most = can.length ? left(can[can.length - 1]) + 0.02 * C.area(S) : 0;
+      return can.find((t) => left(t) <= most) || null;
+    };
+    bit = picked('letters') || all[0] || some();
     if (!bit) warnings.push({ kind: 'notool', text: !fit.length ? 'Cutting with an end mill needs one in your Tool Library.' : !long.length ? `No end mill in your Tool Library is long enough to cut ${L(depth)} deep.` : `The ${them} are too small for the end mills in your Tool Library that cut ${L(depth)} deep: make them bigger, or V-carve them.` });
-    else {
-      if (!fluteOk(bit, depth)) warnings.push({ kind: 'notool', text: `${bit.name} is too short: its flutes are ${L(bit.fluteLength)} long and the cut is ${L(depth)} deep.` });
-      const short = fit.find((t) => t.diameter <= widest + 1e-6 && !fluteOk(t, depth));
-      if (bit.diameter > widest + 1e-6) warnings.push({ kind: 'small', scale: widest > 0 ? bit.diameter / widest : null, text: `Parts of the ${them} are too narrow for the ${bit.name} and stay uncut.${short && !picked('letters') ? ` The ${short.name} would fit, but its flutes (${L(short.fluteLength)}) are too short for ${L(depth)}.` : ''}` });
-    }
     if (through) {
       const loose = S.filter((l) => C.loopArea(l) < 0).length;
       if (loose) warnings.push({ kind: 'loose', count: loose, text: `${loose === 1 ? 'A middle falls' : `${loose} middles fall`} out when it is cut through${text ? ' (as in O and A). A stencil font holds them with bridges' : ': nothing holds the wood inside a closed shape'}.` });
@@ -1075,16 +1110,26 @@ function planFlatSign(a, tools, job, limits) {
     }
   }
   if (bit) {
-    const small = picked('cleanup') || bit, how = through ? `through the ${L(T)} board` : `${L(depth)} deep`;
+    const small = picked('letters2') || bit, how = through ? `through the ${L(T)} board` : `${L(depth)} deep`;
     const label = through ? `Cut the ${them} through` : `Cut the ${them}`;
     const op = (id, role, name, tool, region, detail) => ({ ...opFor(tool, region, depth, false, id), role, label: name, through, detail });
-    // (the bit picked by hand is used alone; a picked cleanup bit is the small one)
+    // (the bit picked by hand is used alone; one picked for what the bigger leaves is the small one)
     const useTwo = !picked('letters') && inlay.twoBits !== 'off';
     const two = useTwo ? twoBits(small, S, depth, false) : null;
     const mins = (s) => (s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
-    if (two && (inlay.twoBits === 'on' || limits.atc)) {
+    const both = two && (inlay.twoBits === 'on' || limits.atc), used = both ? small : bit;
+    least = scaleFor(S, used.diameter);
+    // What the bit that finishes them can't do: reach, or get in
+    if (!fluteOk(used, depth)) warnings.push({ kind: 'notool', text: `${used.name} is too short: its flutes are ${L(used.fluteLength)} long and the cut is ${L(depth)} deep.` });
+    if (specks || used.diameter > widest + 1e-6) {
+      const fits = used.diameter <= widest + 1e-6; // (then only the specks are lost)
+      const short = tools.filter((t) => isEndMill(t) && t.diameter >= LEAST_BIT && t.diameter <= widest + 1e-6 && !fluteOk(t, depth)).sort((x, y) => y.diameter - x.diameter)[0];
+      warnings.push({ kind: 'small', scale: fits ? null : least, text: fits ? 'Tiny specks in the drawing are too small to cut and are left out.'
+        : `Parts of the ${them} are too narrow for the ${used.name} and stay uncut.${short && used === bit && !picked('letters') ? ` The ${short.name} would fit, but its flutes (${L(short.fluteLength)}) are too short for ${L(depth)}.` : ''}` });
+    }
+    if (both) {
       ops.push(op(`letters@${T - depth}`, 'letters', label, two.big, S, `${how} \u00b7 the bulk`));
-      ops.push(op(`cleanup@${T - depth}`, 'cleanup', `${label}: what the bigger bit leaves`, small, two.region, `${how} \u00b7 two end mills save about ${mins(two.saved)}`));
+      ops.push(op(`letters2@${T - depth}`, 'letters2', `${label}: what the bigger bit leaves`, small, two.region, `${how} \u00b7 two end mills save about ${mins(two.saved)}`));
     } else {
       ops.push(op(`letters@${T - depth}`, 'letters', label, bit, S, how));
       if (two && two.saved >= 180) warnings.push({ kind: 'twobits', text: `Two end mills, the ${two.big.name} for the bulk and then the ${bit.name} for what it leaves, would save about ${mins(two.saved)}, for one bit change by hand.` });
@@ -1098,5 +1143,5 @@ function planFlatSign(a, tools, job, limits) {
     op.feeds = feeds(v ? { ...op.tool, diameter: Math.min(op.tool.diameter, op.width) } : op.tool, material, finish, limits);
   }
   return { analysis: { top: T, size: [stock.width, stock.depth, T] }, stock, zero: zeroPoint(stock, pJob.zero), ops, warnings, job: pJob, limits,
-    inlay: { part: 'sign', cut: 'endmill', through, k: Math.tan((inlay.angle * Math.PI) / 360), d: depth, deep: depth, dmax: depth, byWidth: false, pad: 0, padAuto: false, ring: 0, db: 0, dm: 0, h: 0, vbit: null, usedVbit: null, bit: bit?.id ?? null, widest, shapes: { S } } };
+    inlay: { part: 'sign', cut: 'endmill', through, least, k: Math.tan((inlay.angle * Math.PI) / 360), d: depth, deep: depth, dmax: depth, byWidth: false, pad: 0, padAuto: false, ring: 0, db: 0, dm: 0, h: 0, vbit: null, usedVbit: null, bit: bit?.id ?? null, widest, shapes: { S } } };
 }

@@ -282,6 +282,17 @@ function pocket(path, region, r, fd, zTop, zBottom, allowance, lift = null, entr
   path.retract();
 }
 
+// Where the roughing pass, which keeps off the walls by the allowance, doesn't fit but the bit does: strokes up to
+// 2 x the allowance wider than the bit. The finishing lap would be the first cut there, full width in solid wood at
+// three diameters a pass, so they are cleared first in normal step-downs. Each with room for the bit past its ends.
+function unroughed(region, r, allowance) {
+  const open = (d) => C.offset(C.offset(region, -d), d);
+  // (the band the allowance leaves along the walls, and corners' slivers, are the finishing lap's own)
+  const thin = allowance / 2 + 0.05;
+  const solid = C.offset(C.cleanLoops(C.offset(C.difference(open(r), open(r + allowance)), -thin), 1e-3), thin);
+  return solid.length ? C.regions(C.cleanLoops(C.intersection(region, C.offset(solid, 2 * r + 0.5)), 1e-3)) : [];
+}
+
 // One lap of each wall at the finished size, in passes no deeper than the
 // cutting length allows.
 function finishWalls(path, region, r, fd, zTop, zBottom, maxDepth) {
@@ -1148,6 +1159,7 @@ export function toolpaths(p) {
         for (const area of nearestFirst(C.regions(op.region), path.at)) {
           const allow = op.rough || op.noWalls ? 0 : allowance; // waste (or walls in waste): no finishing pass
           pocket(path, area, r, fd, zTop, op.zBottom, allow);
+          if (allow > 0) for (const tight of unroughed(area, r, allow)) pocket(path, tight, r, fd, zTop, op.zBottom, 0);
           if (allow > 0) finishWalls(path, area, r, fd, zTop, op.zBottom, maxFinish);
         }
         break;

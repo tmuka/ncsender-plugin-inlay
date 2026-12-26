@@ -85,8 +85,7 @@ test('end mill sign: thin wood between two through cuts is said, with its width'
 test('end mill sign: the smallest size said is right: at it every part is cut, a tenth smaller is warned about', () => {
   for (const [font, more] of [['allerta-stencil', {}], ['stardos-stencil', { bold: true }]]) {
     const one = N.normalizeTools(LIBRARY.filter((t) => t.id === 3)); // (the 1/8" bit alone)
-    const w = plan(word('MAGNET 1948', 40, font, more), {}, {}, {}, one).inlay.widest;
-    const least = (40 * 3.175) / w;
+    const least = 40 * plan(word('MAGNET 1948', 40, font, more), {}, {}, {}, one).inlay.least;
     const at = plan(word('MAGNET 1948', least * 1.01, font, more), {}, {}, {}, one), under = plan(word('MAGNET 1948', least * 0.9, font, more), {}, {}, {}, one);
     assert.ok(!kinds(at).includes('small'), `${font} at ${least.toFixed(1)}`);
     const s = under.warnings.find((x) => x.kind === 'small');
@@ -122,7 +121,7 @@ test('end mill sign: lines and Outline letters are cut at the line depth beside 
 test('end mill sign: two end mills with a tool changer; both cut only inside the letters', () => {
   const a = N.analyze2d([rect(0, 0, 120, 60), { pts: [[130, 0], [134, 0], [134, 60], [130, 60]], closed: true }]);
   const p = plan(a, {}, {}, { atc: 'ATC' });
-  assert.deepEqual(p.ops.map((o) => [o.role, o.tool.diameter]), [['letters', 6.35], ['cleanup', 3.175]]);
+  assert.deepEqual(p.ops.map((o) => [o.role, o.tool.diameter]), [['letters', 6.35], ['letters2', 3.175]]);
   cuts(a, { ...p, ops: p.ops }, 3);
 });
 
@@ -151,4 +150,52 @@ test('a 120 degree V-bit: asked for, it is used, and the plug seats in the pocke
     if (yF !== null && zl !== null) worst = Math.max(worst, yF + F.p.inlay.db + zl);
   }
   assert.ok(worst <= 0.15, `worst overlap ${worst.toFixed(3)} mm`);
+});
+
+const turned = (a, deg) => { const t = (deg * Math.PI) / 180; return N.analyze2d(a.shapes.map((s) => ({ ...s, pts: s.pts.map(([x, y]) => [x * Math.cos(t) - y * Math.sin(t), x * Math.sin(t) + y * Math.cos(t)]) }))); };
+
+test('end mill sign: turned or very large letters get the same bit as straight ones, and no false warning', () => {
+  const a = word('VERY', 78), base = plan(a).inlay.widest;
+  assert.ok(base > 6.35);
+  for (const deg of [5, 17, 45]) {
+    const p = plan(turned(a, deg));
+    assert.ok(Math.abs(p.inlay.widest - base) < 0.1, `${deg} degrees: ${p.inlay.widest}`);
+    assert.ok(!kinds(p).includes('small'));
+  }
+  assert.ok(plan(word('WAVES 1984', 150, 'roboto', { bold: true })).inlay.widest > 15);
+  assert.ok(plan(word('MAX WAVY', 250)).inlay.widest > 15);
+});
+
+test('end mill sign: strokes only just wider than the bit are cut in step-downs, not in one deep finishing pass', () => {
+  for (const w of [3.2, 3.4, 3.55]) {
+    const p = N.toolpaths(plan(N.analyze2d([rect(0, 0, w, 40)]), { flatDepth: 8, material: 'hardwood' }));
+    const op = p.ops[0], down = op.feeds.stepdown;
+    assert.equal(op.tool.diameter, 3.175);
+    // Along the middle of the stroke, no cut goes more than a step-down below the ones before it
+    let deepest = op.zTop, prev = null;
+    for (const m of op.moves) {
+      if (prev && !m.r && Math.hypot(m.x - prev.x, m.y - prev.y) > 1) { assert.ok(m.z > deepest - down - 1e-6, `${w} mm: ${m.z} after ${deepest}`); deepest = Math.min(deepest, m.z); }
+      prev = m;
+    }
+    assert.ok(Math.abs(deepest - op.zBottom) < 1e-6);
+  }
+});
+
+test('end mill sign: a small bit picked for the second pass is checked; an inlay\'s pick is not used here', () => {
+  const a = N.analyze2d([rect(0, 0, 150, 80), rect(160, 0, 4.5, 80), rect(170, 0, 60, 80)]);
+  const p = plan(a, { through: true, thickness: 18 }, { toolOverride: { letters2: 3 } }, { atc: 'ATC' });
+  assert.equal(p.ops.length, 2);
+  assert.match(p.warnings.filter((w) => w.kind === 'notool').map((w) => w.text).join(' '), /too short/);
+  const q = plan(N.analyze2d([rect(0, 0, 300, 200), rect(310, 0, 4.5, 200)]), {}, { toolOverride: { cleanup: 1 } }, { atc: 'ATC' });
+  assert.equal(q.ops[q.ops.length - 1].tool.diameter, 3.175);
+  assert.ok(!kinds(q).includes('small'));
+});
+
+test('end mill sign: a ring held by one thin bridge is warned about; specks do not choose the bit', () => {
+  const pts = [], arc = (R, from, to) => { for (let i = 0; i <= 90; i++) { const t = from + ((to - from) * i) / 90; pts.push([40 + R * Math.cos(t), 40 + R * Math.sin(t)]); } };
+  arc(30, Math.asin(1 / 30), 2 * Math.PI - Math.asin(1 / 30)); arc(20, 2 * Math.PI - Math.asin(1 / 20), Math.asin(1 / 20));
+  assert.ok(kinds(plan(N.analyze2d([{ pts, closed: true }]), { through: true, thickness: 9 })).includes('bridge'));
+  const p = plan(N.analyze2d([rect(0, 0, 60, 60), rect(70, 0, 60, 60), rect(140, 0, 0.3, 0.3)]));
+  assert.equal(p.ops[0].tool.diameter, 6.35);
+  assert.match(p.warnings.find((w) => w.kind === 'small').text, /specks/);
 });

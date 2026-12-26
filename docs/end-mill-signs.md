@@ -66,7 +66,7 @@ It works on any drawing's closed shapes, not only text. Steps 2 to 4 stay as the
 - **Settings:** `inlay.sign.cut` ('vbit' as now, or 'endmill'), `sign.flatDepth` (3), `sign.through` (false). Also in
   `src/core/saved.js`'s list of what is read back, so a saved program reopens with them. Old jobs have none: V-bit.
 - **Planner:** `planFlatSign` in `src/core/inlay.js`, called by `planInlay` for a sign set to End mill. Region:
-  `signRegion(a)`. One `pocket` op (role `letters`) and, where it saves time, the second end mill (role `cleanup`).
+  `signRegion(a)`. One `pocket` op (role `letters`) and, where it saves time, the second end mill (role `letters2`).
   The bit: the three biggest that get
   everywhere (`enters`) are timed and the fastest is used. `clearing` (`twoBits` and its helpers) and `signLines` moved
   out of `planPart` so both call them. Lines
@@ -102,3 +102,14 @@ It works on any drawing's closed shapes, not only text. Steps 2 to 4 stay as the
 - A small V-bit chamfer round the letters' top edge (the core has the operation; it needs a second bit).
 - Cutting the sign's own outline (a rounded board, holes to hang it).
 - Straight-walled inlays.
+
+## After the independent review (2026-12-26)
+
+- **Tight strokes:** where a stroke is only just wider than the bit, the roughing pass (0.2 mm off the walls) doesn't fit, and
+  the finishing pass cut it at full depth. Such places are now cleared first, in normal step-downs (`unroughed` in
+  `src/core/paths.js`). V-carved signs that use an end mill for the floor get this too; pockets and plugs were not affected.
+- **Which bit fits** is judged the same whatever the text's angle or size. Specks no bit could cut are named, and no longer
+  decide the bit for the rest. The smallest size is worked out at that size, since details too fine to count now may count then.
+- **The second, smaller bit** (role `letters2`) is checked for reach and fit like the first.
+- **Known limit:** letters that touch (TT and ry in Stardos Stencil Bold) count as one shape with a narrow neck, so a finer bit
+  or bigger letters are asked for than needed. More letter spacing puts it right. Tips sharper than about 18 degrees do the same.

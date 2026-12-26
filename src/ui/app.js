@@ -794,17 +794,17 @@ export function mountApp(root, host, engine) {
   }
   // An end mill sign's bit, and the smallest letters it can cut
   function flatBitNote() {
-    const p = S.plan?.inlay, op = S.plan?.ops?.find((o) => o.role === 'cleanup') || S.plan?.ops?.find((o) => o.role === 'letters');
+    const p = S.plan?.inlay, op = S.plan?.ops?.find((o) => o.role === 'letters2') || S.plan?.ops?.find((o) => o.role === 'letters');
     if (!p || p.cut !== 'endmill' || !op) return '';
-    const need = smallest(op.tool);
+    const need = smallest();
     return `<div class="ncc-row"><div class="ncc-row-text"><div class="ncc-row-title" style="font-weight: 500">End mill: ${esc(op.tool.name)}</div><div class="ncc-row-sub">${need ? `${need}. ` : ''}Pick another in Operations.</div></div></div>`;
   }
   // How big the drawing (or the letters, when they are all one size) must be for a bit to get everywhere in it
-  function smallest(tool) {
-    const widest = S.plan?.inlay?.widest;
-    if (!(widest > 0)) return '';
-    const up = (v, step) => Math.ceil(v / step - 1e-6) * step, by = tool.diameter / widest;
-    const sizes = S.source === 'text' ? new Set((S.text?.doc?.ops || []).filter((o) => typeof o.insert === 'string' && o.insert.trim()).map((o) => +o.attributes?.qlsize)) : new Set();
+  function smallest() {
+    const by = S.plan?.inlay?.least;
+    if (!(by > 0)) return '';
+    const up = (v, step) => Math.ceil(v / step - 1e-6) * step;
+    const sizes = S.source === 'text' ? new Set((textEd.wholeDoc()?.ops || []).filter((o) => typeof o.insert === 'string' && o.insert.trim()).map((o) => +o.attributes?.qlsize)) : new Set();
     const cap = sizes.size === 1 ? [...sizes][0] : 0;
     if (cap > 0) return `These words in this font can be as small as ${L(up(cap * by, imperial() ? 1.27 : 1), 2)} tall with it`;
     return by <= 1 ? `The drawing can be as small as ${Math.ceil(by * 100 - 1e-6)} % of this size with it` : `The drawing must be ${Math.ceil(by * 100 - 1e-6)} % of this size for it to get everywhere`;
@@ -1140,7 +1140,7 @@ export function mountApp(root, host, engine) {
     if (!S.plan) return slow + opened;
     // (a sign cut through: middles that fall out are as red as a missing tool, but don't hold the program back)
     const red = (x) => x.kind === 'notool' || x.kind === 'loose';
-    const more = (x) => { const op = x.kind === 'small' && S.plan.ops.find((o) => o.role === 'letters'); const need = op ? smallest(S.plan.ops.find((o) => o.role === 'cleanup')?.tool || op.tool) : ''; return need ? ` ${need}. Or pick a smaller bit in Operations.` : ''; };
+    const more = (x) => { const op = x.kind === 'small' && S.plan.ops.find((o) => o.role === 'letters'); const need = op && x.scale ? smallest() : ''; return need ? ` ${need}. Or pick a smaller bit in Operations.` : ''; };
     return slow + opened + S.plan.warnings.map((x) => `<div class="ncc-hint ${red(x) ? 'bad' : ''}">${red(x) ? ICONS.warn : ICONS.info}<span>${esc(x.text)}${more(x)}${x.kind === 'loose' && S.source === 'text' ? ' <button type="button" class="ncc-link" data-act="stencil">Use Allerta Stencil</button>' : ''}${x.kind === 'lip' ? ` <button type="button" class="ncc-link" data-lip="${x.pad}">Use it</button>` : x.kind === 'twobits' ? ` <button type="button" class="ncc-link" data-inlay-twobits="on">Use it</button>` : ''}</span></div>`).join('');
   }
 
