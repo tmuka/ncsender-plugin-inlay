@@ -1,5 +1,5 @@
 // The README's screenshots: drives the harness in headless Chrome and saves them to docs/images (or OUT).
-// node dev/serve.mjs (another terminal), then node dev/screenshots.mjs
+// node dev/serve.mjs (another terminal), then node dev/screenshots.mjs (URL= for another port)
 import { chromium } from 'playwright-core';
 import { mkdirSync, existsSync } from 'node:fs';
 
@@ -26,7 +26,7 @@ const cutEnd = async () => {
   await p.waitForTimeout(+(process.env.WAIT || 8000));
 };
 
-await p.goto('http://localhost:8777/');
+await p.goto(process.env.URL || 'http://localhost:8777/');
 await p.waitForSelector('.ncc-start', { timeout: 20000 });
 await shot('start');
 
