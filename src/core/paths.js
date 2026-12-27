@@ -187,11 +187,15 @@ function rampAndLap(path, loop, start, zFrom, zTo, fd, tab, onStop) {
   return end;
 }
 
+const ring = (region, d, arc) => C.simplify(C.cleanLoops(C.offset(region, -d, arc), 0.001), 0.005);
+// Stock left for a finishing pass hides coarser corners
+const roughArc = (allowance) => (allowance >= 0.2 ? 0.05 : undefined);
+
 // Offset rings from the wall inward until nothing is left.
 function rings(region, first, step, arc) {
   const out = [];
   for (let d = first, guard = 0; guard < 500; d += step, guard++) {
-    const loops = C.simplify(C.cleanLoops(C.offset(region, -d, arc), 0.001), 0.005);
+    const loops = ring(region, d, arc);
     if (!loops.length) break;
     out.push(loops);
   }
@@ -245,8 +249,7 @@ function linkClear(a, b, allowed) {
 // cleared above it); below that the tool feeds down.
 function pocket(path, region, r, fd, zTop, zBottom, allowance, lift = null, entry = null) {
   const step = Math.min(fd.stepover, r * 0.95);
-  // Stock left for a finishing pass hides coarser corners
-  const levels = rings(region, r + allowance, step, allowance >= 0.2 ? 0.05 : undefined);
+  const levels = rings(region, r + allowance, step, roughArc(allowance));
   if (!levels.length) return;
   const allowed = C.offset(region, -(r + allowance) + 0.01);
   const cs = chains(levels);
@@ -288,10 +291,12 @@ function pocket(path, region, r, fd, zTop, zBottom, allowance, lift = null, entr
 // 2 x the allowance wider than the bit. The finishing lap would be the first cut there, full width in solid wood at
 // three diameters a pass, so they are cleared first in normal step-downs. Each with room for the bit past its ends.
 function unroughed(region, r, allowance) {
-  const open = (d) => C.offset(C.offset(region, -d), d);
+  const grow = (loops, d) => C.offset(C.simplify(loops, 0.005), d), rough = r + allowance;
+  // What the roughing pass really cut: its first ring, which is dropped or in pieces where the pass only just fits
+  const cut = C.intersection(grow(C.offset(region, -rough), rough), grow(ring(region, rough, roughArc(allowance)), rough));
   // (the band the allowance leaves along the walls, and corners' slivers, are the finishing lap's own)
   const thin = allowance / 2 + 0.05;
-  const solid = C.offset(C.cleanLoops(C.offset(C.difference(open(r), open(r + allowance)), -thin), 1e-3), thin);
+  const solid = C.offset(C.cleanLoops(C.offset(C.difference(grow(C.offset(region, -r), r), cut), -thin), 1e-3), thin);
   return solid.length ? C.regions(C.cleanLoops(C.intersection(region, C.offset(solid, 2 * r + 0.5)), 1e-3)) : [];
 }
 
