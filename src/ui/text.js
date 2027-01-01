@@ -34,6 +34,7 @@ export class TextEditor {
     this.onChange = onChange || (() => {});
     this.quill = null;
     this.look = {};
+    this.emptied = -1; // where a line was just emptied
     this.opening = null;
     this.doc = null; // the delta to show once the editor is up
     this.currentFont = core.DEFAULTS.font;
@@ -253,14 +254,14 @@ export class TextEditor {
         registerFormats(); // (each time: the page may have an older build's from before an update)
         const q = (this.quill = new window.Quill(this.q('.ncc-txt-editor'), {
           formats: ['bold', 'italic', 'underline', 'align', 'qlvalign', 'qlfont', 'qlsize', 'qlstyle'],
-          modules: { toolbar: false, history: { userOnly: true } },
+          modules: { toolbar: false, history: { userOnly: true }, keyboard: { bindings: this.shortcuts() } },
           placeholder: 'Type your text\u2026',
         }));
         // Text with no size of its own shows at the default height
         q.root.style.fontSize = `${this.defaultCap() * 2.4}px`;
         if (this.doc) q.setContents(this.doc, 'silent');
         q.history.clear();
-        q.on('text-change', (delta) => { this.keepLook(delta); this.noteLook(); this.showFormat(); this.onChange(); });
+        q.on('text-change', (delta) => { this.keepLook(delta); this.noteLook(delta); this.showFormat(); this.onChange(); });
         q.on('selection-change', (range) => { if (range) { this.noteLook(); this.showFormat(); } });
         this.noteLook();
         this.showFormat();
@@ -270,7 +271,7 @@ export class TextEditor {
   // The text to show (a saved one, reopened)
   setDoc(doc) {
     this.doc = doc;
-    if (this.quill) return Promise.all(fontsIn(doc).map((id) => this.loadFont(id))).then(() => { if (this.doc !== doc) return; this.look = {}; this.quill.setContents(doc || { ops: [] }, 'silent'); this.noteLook(); this.showFormat(); });
+    if (this.quill) return Promise.all(fontsIn(doc).map((id) => this.loadFont(id))).then(() => { if (this.doc !== doc) return; this.look = {}; this.emptied = -1; this.quill.setContents(doc || { ops: [] }, 'silent'); this.noteLook(); this.showFormat(); });
     return this.ready();
   }
   getDoc() { return this.quill ? this.quill.getContents() : this.doc; }
@@ -323,10 +324,19 @@ export class TextEditor {
   }
 
   // The look of the letter at the cursor (the last one, without a cursor): what is typed next takes it. Kept while
-  // there is no text to have it: letters deleted and typed again keep their size and font.
-  noteLook() {
+  // there is no text to have it: letters deleted and typed again keep their size and font (a line emptied keeps its
+  // own, not the line's above).
+  noteLook(delta) {
     const q = this.quill, text = q.getText(), range = q.getSelection();
-    let i = Math.min(range ? range.index + range.length : text.length, text.length) - 1;
+    let at = Math.min(range ? range.index + range.length : text.length, text.length);
+    if (delta?.ops.some((op) => op.insert)) this.emptied = -1;
+    else if (delta?.ops.some((op) => op.delete)) {
+      at = 0; // (where it was cut: the cursor isn't there yet)
+      for (const op of delta.ops) { if (op.delete) break; at += op.retain || 0; }
+      this.emptied = (at === 0 || text[at - 1] === '\n') && text[at] === '\n' ? at : -1;
+    }
+    if (at === this.emptied) return;
+    let i = at - 1;
     while (i >= 0 && text[i] === '\n') i--;
     if (i < 0 && !/[^\n]/.test(text)) return;
     const f = q.getFormat(i < 0 ? text.search(/[^\n]/) : i, 1);
@@ -346,6 +356,20 @@ export class TextEditor {
       if (/[^\n]/.test(op.insert) && LETTER_LOOK.every((k) => !op.attributes?.[k] || op.attributes[k] === look[k]) && (at === 0 || text[at - 1] === '\n') && (end >= text.length || text[end] === '\n')) q.formatText(at, op.insert.length, look, 'user');
       at = end;
     }
+  }
+
+  // Cmd or Ctrl with B, I, U, as Quill has them, but where a line is empty they turn what is typed next on or off from
+  // what the toolbar shows
+  shortcuts() {
+    const of = (name) => ({ key: name[0], shortKey: true, handler: (range, context) => {
+      const q = this.quill, empty = !range.length && context.empty;
+      const on = !(empty ? this.look[name] : context.format[name]);
+      if (empty) { if (on) this.look[name] = true; else delete this.look[name]; }
+      q.format(name, on, 'user');
+      this.showFormat();
+      return false;
+    } });
+    return { bold: of('bold'), italic: of('italic'), underline: of('underline') };
   }
 
   // Nothing selected (only a cursor): all the text, and what is typed next. Words or letters selected: only them.
