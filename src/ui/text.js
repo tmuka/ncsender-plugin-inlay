@@ -33,6 +33,7 @@ export class TextEditor {
     this.imperial = imperial;
     this.onChange = onChange || (() => {});
     this.quill = null;
+    this.look = {};
     this.opening = null;
     this.doc = null; // the delta to show once the editor is up
     this.currentFont = core.DEFAULTS.font;
@@ -259,8 +260,9 @@ export class TextEditor {
         q.root.style.fontSize = `${this.defaultCap() * 2.4}px`;
         if (this.doc) q.setContents(this.doc, 'silent');
         q.history.clear();
-        q.on('text-change', () => { this.showFormat(); this.onChange(); });
-        q.on('selection-change', (range) => { if (range) this.showFormat(); });
+        q.on('text-change', (delta) => { this.keepLook(delta); this.noteLook(); this.showFormat(); this.onChange(); });
+        q.on('selection-change', (range) => { if (range) { this.noteLook(); this.showFormat(); } });
+        this.noteLook();
         this.showFormat();
       })
       .catch((err) => { this.opening = null; this.hint(`The text editor could not start: ${err.message}`, true); throw err; }));
@@ -268,7 +270,7 @@ export class TextEditor {
   // The text to show (a saved one, reopened)
   setDoc(doc) {
     this.doc = doc;
-    if (this.quill) return Promise.all(fontsIn(doc).map((id) => this.loadFont(id))).then(() => { if (this.doc !== doc) return; this.quill.setContents(doc || { ops: [] }, 'silent'); this.showFormat(); });
+    if (this.quill) return Promise.all(fontsIn(doc).map((id) => this.loadFont(id))).then(() => { if (this.doc !== doc) return; this.look = {}; this.quill.setContents(doc || { ops: [] }, 'silent'); this.noteLook(); this.showFormat(); });
     return this.ready();
   }
   getDoc() { return this.quill ? this.quill.getContents() : this.doc; }
@@ -303,16 +305,46 @@ export class TextEditor {
   // (Letter Height or the font box too: a height half typed would otherwise lose its change, an open menu its blur)
   keepFocus() {
     const q = this.quill, a = document.activeElement;
+    // (the move itself blurs the font box, which would close its open menu)
+    this.moving = true;
+    Promise.resolve().then(() => { this.moving = false; });
     if (q && q.hasFocus()) return { range: q.getSelection() };
     if (!a || a === this.el || !this.el.contains(a)) return null;
-    return { field: a, start: a.selectionStart, end: a.selectionEnd };
+    return { field: a, start: a.selectionStart, end: a.selectionEnd, menuTop: this.fontMenu.scrollTop };
   }
   restoreFocus(k) {
     if (!k) return;
     if (k.range && this.quill) { this.quill.focus(); this.quill.setSelection(k.range, 'silent'); return; }
     if (k.field?.isConnected) {
       k.field.focus({ preventScroll: true });
+      if (!this.fontMenu.hidden) this.fontMenu.scrollTop = k.menuTop;
       try { if (k.start != null) k.field.setSelectionRange(k.start, k.end); } catch { /* (not a text field) */ }
+    }
+  }
+
+  // The look of the letter at the cursor (the last one, without a cursor): what is typed next takes it. Kept while
+  // there is no text to have it: letters deleted and typed again keep their size and font.
+  noteLook() {
+    const q = this.quill, text = q.getText(), range = q.getSelection();
+    let i = Math.min(range ? range.index + range.length : text.length, text.length) - 1;
+    while (i >= 0 && text[i] === '\n') i--;
+    if (i < 0 && !/[^\n]/.test(text)) return;
+    const f = q.getFormat(i < 0 ? text.search(/[^\n]/) : i, 1);
+    this.look = Object.fromEntries(LETTER_LOOK.filter((k) => f[k] && !Array.isArray(f[k])).map((k) => [k, f[k]]));
+  }
+  // Letters typed where there are none to follow (an empty box, a new line) lack what Quill dropped of the cursor's look
+  // (all deleted; the dialog redrawn): they take it from before. Text pasted with a look of its own keeps that.
+  keepLook(delta) {
+    const q = this.quill, look = this.look;
+    if (!Object.keys(look).length || q.history?.ignoreChange) return;
+    const text = q.getText();
+    let at = 0;
+    for (const op of delta.ops) {
+      if (op.retain) at += op.retain;
+      if (typeof op.insert !== 'string') { if (op.insert) at += 1; continue; }
+      const end = at + op.insert.length;
+      if (/[^\n]/.test(op.insert) && LETTER_LOOK.every((k) => !op.attributes?.[k] || op.attributes[k] === look[k]) && (at === 0 || text[at - 1] === '\n') && (end >= text.length || text[end] === '\n')) q.formatText(at, op.insert.length, look, 'user');
+      at = end;
     }
   }
 
@@ -328,6 +360,7 @@ export class TextEditor {
       if (name === 'align' || name === 'qlvalign') q.formatLine(0, all, name, value, 'user');
       else { if (all > 1) q.formatText(0, all, name, value, 'user'); q.format(name, value, 'user'); }
     }
+    if (LETTER_LOOK.includes(name)) { if (value) this.look[name] = value; else delete this.look[name]; }
     this.showFormat(name, value);
     this.onChange();
   }
@@ -337,6 +370,7 @@ export class TextEditor {
       await this.ready(); await this.loadFont(id);
       const n = this.quill.getLength();
       if (n > 1) this.quill.formatText(0, n, 'qlfont', id, 'user');
+      this.look.qlfont = id;
       this.showFormat(); this.onChange();
     } catch (err) { this.hint(err.message, true); }
   }
@@ -353,7 +387,7 @@ export class TextEditor {
     if (!q) return;
     const range = q.getSelection();
     const whole = q.getLength() > 1 ? q.getFormat(0, q.getLength() - 1) : null;
-    let format = range?.length ? q.getFormat(range) : whole || (range ? q.getFormat(range) : this.lastFormat);
+    let format = range?.length ? q.getFormat(range) : whole || { ...(range ? q.getFormat(range) : this.lastFormat), ...Object.fromEntries(LETTER_LOOK.map((k) => [k, this.look[k]])) };
     if (name && !(range && range.length)) format = { ...format, [name]: value };
     this.lastFormat = format;
     const one = (v, fallback) => (Array.isArray(v) ? '' : v || fallback);
@@ -377,7 +411,7 @@ export class TextEditor {
   wire() {
     const { fontInput, fontMenu } = this;
     fontInput.addEventListener('mousedown', () => { if (fontMenu.hidden) this.openMenu(); else this.closeMenu(); });
-    fontInput.addEventListener('blur', () => this.closeMenu());
+    fontInput.addEventListener('blur', () => { if (!this.moving) this.closeMenu(); });
     fontInput.addEventListener('keydown', (e) => {
       const list = this.fontList(), k = e.key;
       if (k === 'ArrowDown' || k === 'ArrowUp') {
@@ -441,6 +475,9 @@ export class TextEditor {
 }
 
 const HINT = 'With nothing selected, a change applies to all the text. Select words or letters to change only them.';
+
+// What each letter has of its own (the rest is its line's)
+const LETTER_LOOK = ['qlfont', 'qlsize', 'qlstyle', 'bold', 'italic', 'underline'];
 
 function fontsIn(doc) {
   const ids = {};
