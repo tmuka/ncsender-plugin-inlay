@@ -1,13 +1,17 @@
-Seventh beta of **inlays**: one fix. If you cut pockets with an end mill, please update.
+Eighth beta of **inlays**: text that keeps its size, circles for round blanks, and one box that saves what you load.
 
-- **Fixed:** in a pocket or stroke only slightly wider than the end mill, the finishing pass could plunge to the full
-  depth in one go. That happened with the Balanced and Smooth finishes, for example a 6.76 mm square with a 1/4" bit or
-  a 3.6 mm one with a 1/8" bit. These are now cut in normal step-downs. Beta.6 fixed this for narrow strokes, but still
-  missed these sizes.
-- The README pictures show the current dialog.
+- **Text keeps its size and font.** Deleting a letter and then picking a font or typing another no longer puts the size
+  back to the default. The font menu also stays open while the plan updates.
+- **New: circles over the grid.** The **Circles** button on the drawing lays rings over the square grid, 1 in or 10 mm
+  apart across (wider on big drawings). The corner says the smallest circle everything fits in, for choosing a round
+  blank. The button is remembered.
+- **Save to File Manager is now a checkbox** beside **Load into ncSender**, and it is remembered. For an inlay it saves
+  the pocket, plug and surface programs together. It replaces the separate save button, never overwrites a saved
+  program, and doesn't save the same one twice.
+- **Fixed:** the preview step could hang on "Making toolpaths…" going from Plug to Surface.
 
-New in beta.6: signs with an end mill, signs cut in reading order, every V-bit angle you own, the V-bit's tip width, and
-saved programs that open again.
+The README pictures still show the dialog before these changes.
 
-**Beta:** cut your first inlay or sign in scrap. This fix, end mill signs, the cutting order and the tip width have been
-checked in simulation, not yet in wood. The spindle power figures are estimates not yet checked by a cut.
+**Beta:** cut your first inlay or sign in scrap. End mill signs, the cutting order, the small pocket fix in beta.7 and
+the V-bit's tip width have been checked in simulation, not yet in wood. The spindle power figures are estimates not yet
+checked by a cut.
