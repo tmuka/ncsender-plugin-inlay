@@ -115,6 +115,8 @@
   .ncc-next .ncc-spin { width: 16px; height: 16px; border-width: 2px; border-color: rgba(255, 255, 255, .35); border-top-color: #fff; }
   .ncc-next .ncc-elapsed { opacity: .8; }
   .ncc-next.busy { opacity: 1 !important; cursor: progress !important; color: #fff !important; background: color-mix(in srgb, var(--color-accent) 70%, #000) !important; }
+  .ncc-save-fm { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-left: auto; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .ncc-save-fm input { width: 20px; height: 20px; margin: 0; accent-color: var(--color-accent); cursor: pointer; }
   .ncc-foot-note { flex: 1; text-align: right; font-size: 13px; color: var(--color-text-secondary); }
   @media (orientation: portrait), (max-width: 1100px) {
     .ncc-body { flex-direction: column; }
@@ -258,11 +260,19 @@
   .ncc-recent-x:hover { color: var(--color-text-primary); background: var(--color-surface-muted); }
   .ncc-recent-x svg { width: 16px; height: 16px; }
   .ncc-recent-pick { max-width: 220px; }
-  .ncc-drawing { flex: 1; min-height: 260px; border-radius: 12px; background: var(--color-surface-muted); display: flex; overflow: hidden; }
+  .ncc-drawing { position: relative; flex: 1; min-height: 260px; border-radius: 12px; background: var(--color-surface-muted); display: flex; overflow: hidden; }
   /* The drawing with rulers from X0 Y0 (paintDrawing): sized by its card, never by what is drawn in it */
+  .ncc-circles { position: absolute; top: 8px; right: 8px; display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px !important; border: 1px solid var(--color-border) !important; border-radius: 9px !important; background: var(--color-surface) !important; color: var(--color-text-primary) !important; font-size: 13px !important; font-weight: 600 !important; }
+  .ncc-circles svg { width: 16px; height: 16px; }
+  .ncc-circles[aria-pressed="true"] { border-color: var(--color-accent) !important; color: var(--color-accent) !important; }
   .ncc-drawing svg.ncc-rl { flex: 1 1 auto; min-width: 0; width: 100%; height: 100%; contain: size; display: block; font-family: system-ui, sans-serif; }
   .ncc-rl .ncc-rl-art path:hover { stroke-width: 3px; vector-effect: non-scaling-stroke; }
   .ncc-rl .ncc-rl-grid { fill: none; stroke: color-mix(in srgb, var(--color-text-primary) 9%, transparent); }
+  .ncc-rl .ncc-rl-rings { fill: none; stroke: color-mix(in srgb, var(--color-accent) 45%, transparent); }
+  .ncc-rl .ncc-rl-rings > path { stroke: color-mix(in srgb, var(--color-accent) 16%, transparent); }
+  .ncc-rl .ncc-rl-rings circle.on { stroke: var(--color-accent); }
+  .ncc-rl .ncc-rl-rings text { fill: var(--color-text-secondary); stroke: var(--color-surface-muted); }
+  .ncc-rl .ncc-rl-rings text.on { fill: var(--color-accent); }
   .ncc-rl .ncc-rl-stock { fill: color-mix(in srgb, var(--color-surface) 45%, transparent); stroke: color-mix(in srgb, var(--color-text-secondary) 70%, transparent); }
   .ncc-rl .ncc-rl-ruler { fill: color-mix(in srgb, var(--color-surface) 88%, transparent); }
   .ncc-rl .ncc-rl-tick { fill: none; stroke: var(--color-text-secondary); }
@@ -439,7 +449,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-beta.7-my6ncobh';
+  var BUILD = '0.1.0-beta.7-myday1el';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.tmuka.ncinlay/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncc-root');

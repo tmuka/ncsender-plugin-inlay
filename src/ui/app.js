@@ -78,6 +78,7 @@ const PIC = {
 const ICONS = {
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>', 16, 'stroke-width="2.2"'),
+  circles: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/>', 16),
   next: svg('<path d="M9 6l6 6-6 6"/>', 16, 'stroke-width="2.4"'),
   part: svg('<path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/>', 20),
   upload: svg('<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', 28),
@@ -122,17 +123,22 @@ export function mountApp(root, host, engine) {
   const spindleKw = () => (prefs.spindleKw > 0 ? prefs.spindleKw : SPINDLE_KW);
   // A V-bit's flat tip, mm across, by tool (the Tool Library has no field for it): kept in the plugin's settings
   const applyTips = () => { for (const t of S.tools) if (t.kind === 'vbit' || t.kind === 'chamfer') t.tip = Math.max(0, +prefs.tips?.[t.id] || 0); };
-  const savePrefs = async (patch) => {
-    const next = { ...prefs, ...patch };
-    try {
-      const res = await api.put(SETTINGS, next);
-      if (!res.ok) throw new Error(`ncSender said ${res.status}`);
-      prefs = next;
-      return true;
-    } catch (e) {
-      console.warn('[inlays] settings save failed:', e);
-      return false;
-    }
+  let sending = Promise.resolve();
+  const savePrefs = (patch) => {
+    prefs = { ...prefs, ...patch };
+    // One after another, each with all there is by then: two quick changes would otherwise each leave the other out
+    const sent = sending.then(async () => {
+      try {
+        const res = await api.put(SETTINGS, prefs);
+        if (!res.ok) throw new Error(`ncSender said ${res.status}`);
+        return true;
+      } catch (e) {
+        console.warn('[inlays] settings save failed:', e);
+        return false;
+      }
+    });
+    sending = sent;
+    return sent;
   };
 
   const S = {
@@ -168,6 +174,10 @@ export function mountApp(root, host, engine) {
   const imperial = () => S.units === 'in';
   // The part on show: its wood and thickness are the job's (what steps 2-4 read)
   const syncMaterial = () => { const b = S.job.inlay[boardOf(S.job.inlayPart)], w = S.job.inlay[woodOf(S.job.inlayPart)]; S.job.material = w.material; S.job.stock.thickness = b.thickness; };
+  // The job as it is with that part on show
+  const jobFor = (part) => ({ ...S.job, units: S.units, inlayPart: part, material: S.job.inlay[woodOf(part)].material, stock: { ...S.job.stock, thickness: S.job.inlay[boardOf(part)].thickness } });
+  // The program's name in its first line: an inlay's says which part
+  const headName = (part) => (part === 'sign' ? S.fileName : `${S.fileName} - ${part}`);
   const fmt = (mm) => formatMm(mm, imperial());
   const mmOf = (t) => { const v = textToMm(t.value, imperial()); return v != null && Number.isFinite(v) && v > 0 ? v : null; };
   let planSeq = 0;
@@ -195,6 +205,7 @@ export function mountApp(root, host, engine) {
       }
     } catch { S.stockT = 0; }
     S.saveToFm = !!prefs.saveToFileManager;
+    S.circles = !!prefs.circles;
     S.make = prefs.make === 'sign' ? 'sign' : 'inlay';
     S.units = N.units.unitsFrom(settings?.unitsPreference);
     S.numbering = settings?.tool?.numbering === 'toolId' ? 'toolId' : 'slot';
@@ -485,7 +496,7 @@ export function mountApp(root, host, engine) {
     try {
       const r = await engine('plan', {
         tools: S.tools, job: { ...S.job, units: S.units }, limits: S.limits, paths,
-        gcodeOptions: { name: S.fileName, project: paths ? projectOf() : null, numbering: S.numbering, safeZHeightMm: S.safeZ, safeZCommand: S.safeZCommand },
+        gcodeOptions: { name: headName(S.job.inlayPart), project: paths ? projectOf() : null, numbering: S.numbering, safeZHeightMm: S.safeZ, safeZCommand: S.safeZCommand },
         timing: { maxRapid: S.maxRapid || 5000 },
       });
       if (seq !== planSeq) return;
@@ -564,7 +575,7 @@ export function mountApp(root, host, engine) {
   const ticker = setInterval(() => {
     // Closed: let this instance go
     if (!root.isConnected) { clearInterval(ticker); stopWider(); return; }
-    const busy = S.loading || S.planning || (S.result && !S.simChecks && S.step === 4);
+    const busy = S.loading || S.planning || S.saving || (S.result && !S.simChecks && S.step === 4);
     if (!busy) { busyStart = null; return; }
     busyStart ??= performance.now();
     const ms = performance.now() - busyStart, sec = Math.floor(ms / 1000);
@@ -667,7 +678,7 @@ export function mountApp(root, host, engine) {
     if (steppers) steppers.unwire();
     steppers = wireSteppers(root, { selector: 'input[data-unit], input[data-tabcount]', imperial, stepOf: stepSpec });
     const ts = root.querySelector('[data-text-editor]');
-    if (ts) { ts.replaceWith(textEd.el); textEd.restoreFocus(caret); }
+    if (ts) { ts.replaceWith(textEd.el); textEd.restoreFocus(caret); } else textEd.closeMenu();
     const slot = root.querySelector('[data-viewer]');
     if (slot) {
       slot.replaceWith(viewer.el);
@@ -680,6 +691,7 @@ export function mountApp(root, host, engine) {
       if (step === 4 && S.result) showPreview();
     }
     paintDrawing();
+    if (S.saving) lock();
     // After the viewer is in place, so the page is as tall as it was
     const body2 = root.querySelector('.ncc-body');
     if (body2 && bodyTop) body2.scrollTop = bodyTop;
@@ -702,8 +714,9 @@ export function mountApp(root, host, engine) {
       const any = S.plan && S.plan.ops.some((o) => o.enabled);
       return `${back}<button class="ncc-next ${S.planning ? 'busy' : ''}" type="button" data-go="4" ${any && !S.planning ? '' : 'disabled'}>${S.planning ? working('Planning…') : `Make toolpaths ${ICONS.next}`}</button>`;
     }
+    if (S.saving) return `${back}<button class="ncc-next busy" type="button" disabled>${working(S.saving)}</button>`;
     const bad = S.simChecks && !S.simChecks.ok;
-    return `${back}${bad ? '<span class="ncc-foot-note ncc-bad">Fix the problems above before loading.</span>' : ''}<button class="ncc-next ${!S.result || !S.simChecks ? 'busy' : ''}" type="button" data-act="load" ${S.result && S.simChecks && !bad ? '' : 'disabled'}>${!S.result ? working('Making toolpaths…') : !S.simChecks ? working('Checking…') : `${ICONS.load}Load into ncSender`}</button>`;
+    return `${back}${bad ? '<span class="ncc-foot-note ncc-bad">Fix the problems above before loading.</span>' : ''}<label class="ncc-save-fm" title="Load into ncSender also saves ${isSign(S.job) ? 'the program' : 'the pocket, plug and surface programs'} in File Manager \u203a inlays. Remembered for next time."><input type="checkbox" data-savefm ${S.saveToFm ? 'checked' : ''}><span>${isSign(S.job) ? 'Save to File Manager' : 'Save all three to File Manager'}</span></label><button class="ncc-next ${!S.result || !S.simChecks ? 'busy' : ''}" type="button" data-act="load" ${S.result && S.simChecks && !bad ? '' : 'disabled'}>${!S.result ? working('Making toolpaths…') : !S.simChecks ? working('Checking…') : `${ICONS.load}Load into ncSender`}</button>`;
   }
 
   // ---------- step 1 ----------
@@ -866,7 +879,8 @@ export function mountApp(root, host, engine) {
   // The drawing card's picture: its slot only. paintDrawing fills it once it is on the page, at the card's size in
   // screen pixels, so the rulers' numbers stay a size you can read; drawn again when the card is resized.
   function drawingSvg() {
-    return `<svg class="ncc-rl" data-drawing-svg role="img" aria-label="The drawing, with rulers from X0 Y0 and its width and height"></svg>`;
+    return `<svg class="ncc-rl" data-drawing-svg role="img" aria-label="The drawing, with rulers from X0 Y0 and its width and height"></svg>
+      <button type="button" class="ncc-circles" data-act="circles" aria-pressed="${!!S.circles}" title="Rings over the grid, a round number across each, from ${S.job?.zero.xy === 'center' ? 'X0 Y0' : 'the middle of the drawing'}: see what fits a round blank">${ICONS.circles}Circles</button>`;
   }
 
   // Where the drawing sits on the machine, in the drawing's mm: what is cut, the stock round it and X0 Y0. The
@@ -903,12 +917,18 @@ export function mountApp(root, host, engine) {
     const f2 = (v) => (Math.round(v * 1000) / 1000).toString();
     // From X0 Y0, Y up on the machine, down in the SVG
     const X = (x) => x - zero.x, Y = (y) => -(y - zero.y);
-    const bx0 = Math.min(X(stock.minX), X(cut.x0), 0), bx1 = Math.max(X(stock.maxX), X(cut.x1), 0);
-    const by0 = Math.min(stock.minY, cut.y0, zero.y) - zero.y, by1 = Math.max(stock.maxY, cut.y1, zero.y) - zero.y;
+    let box = null;
+    let bx0 = Math.min(X(stock.minX), X(cut.x0), 0), bx1 = Math.max(X(stock.maxX), X(cut.x1), 0);
+    let by0 = Math.min(stock.minY, cut.y0, zero.y) - zero.y, by1 = Math.max(stock.maxY, cut.y1, zero.y) - zero.y;
     // Room for the rulers (left 40 px, front 20 px) and the size marks (above and to the right); never less than
     // 75 mm across, so a small drawing looks small
     const left = 68, right = 44, top = 36, bottom = 46;
-    const px = Math.max((bx1 - bx0) / Math.max(W - left - right, 40), (by1 - by0) / Math.max(H - top - bottom, 40), 75 / W);
+    const scaleOf = (...b) => Math.max((b[1] - b[0]) / Math.max(W - left - right, 40), (b[3] - b[2]) / Math.max(H - top - bottom, 40), 75 / W);
+    let px = scaleOf(bx0, bx1, by0, by1);
+    const inch = S.units === 'in', unit = inch ? 25.4 : 1;
+    // Circles: room for the first ring round all that is cut
+    const rings = S.circles ? ringsFor(cut, zero, inch, px, (c, r) => scaleOf(...(box = [Math.min(bx0, c[0] - r), Math.max(bx1, c[0] + r), Math.min(by0, c[1] - r), Math.max(by1, c[1] + r)]))) : null;
+    if (rings) { px = rings.px; [bx0, bx1, by0, by1] = box; }
     const vl = (bx0 + bx1) / 2 - (left + (W - left - right) / 2) * px;
     const vt = -(by0 + by1) / 2 - (top + (H - top - bottom) / 2) * px;
     const vr = vl + W * px, vb = vt + H * px;
@@ -926,7 +946,6 @@ export function mountApp(root, host, engine) {
     // The stock's edge
     const st = `<rect class="ncc-rl-stock" x="${f2(X(stock.minX))}" y="${f2(Y(stock.maxY))}" width="${f2(stock.maxX - stock.minX)}" height="${f2(stock.maxY - stock.minY)}" stroke-width="${sw(1)}" stroke-dasharray="${sw(6)} ${sw(4)}"/>`;
     // Rulers and grid, in the user's units: a major tick at least 56 px apart
-    const inch = S.units === 'in', unit = inch ? 25.4 : 1;
     const steps = inch ? [0.25, 0.5, 1, 2, 5, 10, 20, 50, 100] : [5, 10, 20, 50, 100, 200, 500, 1000, 2000];
     const step = steps.find((v) => (v * unit) / px >= 56) || steps[steps.length - 1];
     const parts = inch ? 4 : 5, d = step / parts;
@@ -967,7 +986,42 @@ export function mountApp(root, host, engine) {
     const dims = `<path class="ncc-rl-dim" stroke-width="${sw(1)}" d="${ln(x0, over, x1, over)}${ln(x0, over - 4 * px, x0, over + 4 * px)}${ln(x1, over - 4 * px, x1, over + 4 * px)}${ln(sideX, yt, sideX, yf)}${ln(sideX - 4 * px, yt, sideX + 4 * px, yt)}${ln(sideX - 4 * px, yf, sideX + 4 * px, yf)}"/>
       <text class="ncc-rl-label" text-anchor="middle" x="${f2((x0 + x1) / 2)}" y="${f2(over - 5 * px)}" font-size="${f2(13 * px)}">${esc(L(cut.x1 - cut.x0))}</text>
       <text class="ncc-rl-label" text-anchor="middle" transform="translate(${f2(sideX + 15 * px)} ${f2((yt + yf) / 2)}) rotate(-90)" font-size="${f2(13 * px)}">${esc(L(cut.y1 - cut.y0))}</text>`;
-    svg.innerHTML = `<path class="ncc-rl-grid" d="${grid}" stroke-width="${sw(1)}"/>${st}${art}${zm}${rulers}${dims}`;
+    const [ringsUnder, ringNames] = rings ? ringsSvg(rings, [vl, vt, vr, vb]) : ['', ''];
+    svg.innerHTML = `<path class="ncc-rl-grid" d="${grid}" stroke-width="${sw(1)}"/>${st}${ringsUnder}${art}${ringNames}${zm}${rulers}${dims}${rings ? `<text class="ncc-rl-label" x="${f2(inner + 8 * px)}" y="${f2(vt + 18 * px)}" font-size="${f2(13 * px)}">Fits a ${rings.fit} circle</text>` : ''}`;
+  }
+
+  // Circles over the grid, 1 in (10 mm) bigger across each or the next round number with room for it. Round X0 Y0
+  // when that is the stock's middle (a round blank's), else round the middle of what is cut. fit: the smallest circle
+  // from there that holds all of it. Coordinates from X0 Y0, Y up.
+  function ringsFor(cut, zero, inch, px, scale) {
+    const a = S.a, sign = isSign(S.job);
+    const c = S.job.zero.xy === 'center' ? [0, 0] : [(cut.x0 + cut.x1) / 2 - zero.x, (cut.y0 + cut.y1) / 2 - zero.y];
+    let far = 0;
+    const reach = (pts, more) => { for (const [x, y] of pts) far = Math.max(far, Math.hypot(x - zero.x - c[0], y - zero.y - c[1]) + more); };
+    a.shapes.forEach((s, i) => { if (sign || a.loops[i]) reach(s.pts, 0); });
+    // (an engraved line is as wide as its groove)
+    if (sign) for (const o of S.plan?.ops || []) if (o.role === 'line' && o.enabled) for (const l of o.lines) reach(l.pts, o.width / 2);
+    // As it is said: rounded up, to hold all of it (but for 0.01 mm, a curve's flattening)
+    const u = inch ? 0.0254 : 0.1, fit = Math.max(1, Math.ceil((2 * far - 0.01) / u)) * u;
+    const steps = (inch ? [1, 2, 5, 10, 20, 50] : [10, 20, 50, 100, 200, 500, 1000]).map((v) => v * (inch ? 25.4 : 1));
+    for (const step of steps) {
+      const holds = Math.max(1, Math.ceil(fit / step - 1e-6)) * step, p = Math.max(px, scale(c, holds / 2));
+      if (step / 2 / p >= 24 || step === steps.at(-1)) return { c, step, holds, fit: `${(fit / (inch ? 25.4 : 1)).toFixed(inch ? 3 : 1).replace(/\.?0+$/, '')} ${inch ? 'in' : 'mm'}`, px: p, inch };
+    }
+  }
+  // The ring that holds all of it stands out; each is named where it crosses the line up and to the right. The rings
+  // (to go under the drawing) and the names (over it).
+  function ringsSvg({ c, step, holds, px, inch }, [vl, vt, vr, vb]) {
+    const f2 = (v) => (Math.round(v * 1000) / 1000).toString(), [x, y] = [c[0], -c[1]];
+    const reach = Math.max(...[[vl, vt], [vr, vt], [vl, vb], [vr, vb]].map(([u, v]) => Math.hypot(u - x, v - y)));
+    let out = '', names = '';
+    for (let d = step; d / 2 < reach; d += step) {
+      const r = d / 2, on = Math.abs(d - holds) < 1e-6, k = r * Math.SQRT1_2;
+      out += `<circle class="${on ? 'on' : ''}" cx="${f2(x)}" cy="${f2(y)}" r="${f2(r)}" stroke-width="${f2((on ? 2 : 1) * px)}"/>`;
+      names += `<text class="ncc-rl-label ${on ? 'on' : ''}" text-anchor="middle" x="${f2(x + k)}" y="${f2(y - k + 4 * px)}" font-size="${f2(12 * px)}">${+(d / (inch ? 25.4 : 1)).toFixed(3)}${inch ? '\u2033' : ''}</text>`;
+    }
+    const q = reach * Math.SQRT1_2;
+    return [`<g class="ncc-rl-rings"><path d="M${f2(x - reach)} ${f2(y)}H${f2(x + reach)}M${f2(x)} ${f2(y - reach)}V${f2(y + reach)}M${f2(x - q)} ${f2(y - q)}L${f2(x + q)} ${f2(y + q)}M${f2(x - q)} ${f2(y + q)}L${f2(x + q)} ${f2(y - q)}" stroke-width="${f2(px)}"/>${out}</g>`, `<g class="ncc-rl-rings">${names}</g>`];
   }
 
   const depthText = (c) => (c.cut === 'off' ? '' : c.depth === null || c.depth === undefined ? ' · through' : ` · ${L(c.depth)} deep`);
@@ -1366,8 +1420,6 @@ export function mountApp(root, host, engine) {
         ${S.slow ? `<div class="ncc-hint">${ICONS.info}<span>${esc(S.slow)}</span></div>` : ''}
         <div class="ncc-card">
           <div class="ncc-mono ncc-row-sub" style="margin: 0">${esc(programName())}${r ? ` · ${(r.gcode.split('\n').length - 1).toLocaleString()} lines` : ''}</div>
-          <div class="ncc-row" title="Also save each program you load to File Manager › inlays"><div class="ncc-row-text"><div class="ncc-row-title">Save to File Manager</div><div class="ncc-row-sub">${S.saveToFm ? 'Load into ncSender also saves it in inlays.' : 'Off: only loaded.'}</div></div><button class="ncc-toggle" type="button" role="switch" aria-checked="${!!S.saveToFm}" aria-label="Save to File Manager" data-toggle="savefm"></button></div>
-          <button class="ncc-btn muted" type="button" data-act="save-both" ${S.result ? '' : 'disabled'}>${isSign(S.job) ? 'Save it to File Manager' : 'Save all three programs to File Manager'}</button>
           ${r ? `<div class="ncc-row-sub" style="margin: 0">${r.kept ? 'The program carries its drawing and settings: open the .nc file in inlays to change it later, on any computer.' : 'This drawing is too big for the program to carry, so the .nc file can\u2019t be opened in inlays again: keep the drawing.'}</div>` : ''}
         </div>
       </div>`;
@@ -1389,11 +1441,13 @@ export function mountApp(root, host, engine) {
     const p = S.result.plan;
     const ops = p.ops.filter((o) => o.enabled && o.track);
     const total = PLAY.total || 1;
-    const cur = ops[Math.max(0, PLAY.opIndexAt?.(PLAY.t) ?? 0)];
+    // (drawn once before showPreview takes the new program up: what PLAY has until then is the last one's)
+    const taken = shownResult === S.result, runs = taken ? PLAY.runs : [];
+    const cur = ops[taken ? Math.max(0, PLAY.opIndexAt?.(PLAY.t) ?? 0) : 0];
     return `<button class="ncc-playbtn" type="button" data-act="play" aria-label="${PLAY.playing ? 'Pause' : 'Play'}">${PLAY.playing ? ICONS.pause : ICONS.play}</button>
       <div class="ncc-track">
-        <div class="ncc-bar" data-scrub ${PLAY.runs.length > 60 ? 'style="gap: 0"' : ''} role="slider" aria-label="Position in the program" aria-valuemin="0" aria-valuemax="${Math.round(total)}" aria-valuenow="${Math.round(PLAY.t)}">
-          ${PLAY.runs.map((r) => `<i style="width: ${(r.seconds / total) * 100}%; background: ${OP_COLORS[p.ops[r.oi].kind]}"></i>`).join('')}
+        <div class="ncc-bar" data-scrub ${runs.length > 60 ? 'style="gap: 0"' : ''} role="slider" aria-label="Position in the program" aria-valuemin="0" aria-valuemax="${Math.round(total)}" aria-valuenow="${Math.round(PLAY.t)}">
+          ${runs.map((r) => `<i style="width: ${(r.seconds / total) * 100}%; background: ${OP_COLORS[p.ops[r.oi].kind]}"></i>`).join('')}
           <b style="width: ${(PLAY.t / total) * 100}%"></b><em style="left: ${(PLAY.t / total) * 100}%"></em>
         </div>
         <div class="ncc-row" style="font-size: 12px; color: var(--color-text-secondary)"><span data-pb="step">${stepText(ops, cur)}</span><span class="ncc-mono" data-pb="clock">${clock(PLAY.t)} / ${clock(total)}</span></div>
@@ -1632,20 +1686,19 @@ export function mountApp(root, host, engine) {
   // Operations that go below the stock's bottom, other than a cut-out or a sign cut through (which go there on purpose)
   const tooDeep = (p) => p.ops.filter((o) => o.enabled && o.kind !== 'cutout' && !o.through && o.zBottom < (p.stock.bottom ?? 0) - 1e-6);
 
+  // What holds a program back (Load, and saving an inlay's others), each in words or ''
+  const hitText = (p, hits) => (hits?.length ? `${hits.length} fast move${hits.length > 1 ? 's go' : ' goes'} into the material (${[...new Set(hits.map((c) => p.ops.find((o) => o.id === c.op)?.label))].join(', ')}).` : '');
+  const travelText = (p) => (S.travel && (p.stock.width > S.travel.x || p.stock.depth > S.travel.y) ? `The stock is bigger than your machine’s travel (${n(S.travel.x)} × ${L(S.travel.y)}).` : '');
+  const deepText = (p) => { const deep = tooDeep(p); return deep.length ? `${deep.map((o) => o.label).join(', ')} go${deep.length > 1 ? '' : 'es'} below the bottom of the ${L(p.stock.thickness)} board, into the spoilboard. Use thicker wood or a shallower depth.` : ''; };
+
   // The whole program cut once, up front, for the checks.
   function runChecks(p) {
     setTimeout(() => {
       if (S.result?.plan !== p) return;
       // Simulated in the engine's worker with the toolpaths, off this page
-      const collisions = S.result?.collisions || [];
-      const items = [];
-      items.push(collisions.length
-        ? { state: 'bad', text: `${collisions.length} fast move${collisions.length > 1 ? 's go' : ' goes'} into the material (${[...new Set(collisions.map((c) => p.ops.find((o) => o.id === c.op)?.label))].join(', ')}).` }
-        : { state: 'ok', text: 'No fast moves through the material' });
-      if (S.travel) {
-        const fits = p.stock.width <= S.travel.x && p.stock.depth <= S.travel.y;
-        items.push(fits ? { state: 'ok', text: 'The stock fits inside your machine’s travel' } : { state: 'bad', text: `The stock is bigger than your machine’s travel (${n(S.travel.x)} × ${L(S.travel.y)}).` });
-      }
+      const items = [], hit = hitText(p, S.result?.collisions), travel = travelText(p), deep = deepText(p);
+      items.push(hit ? { state: 'bad', text: hit } : { state: 'ok', text: 'No fast moves through the material' });
+      if (S.travel) items.push(travel ? { state: 'bad', text: travel } : { state: 'ok', text: 'The stock fits inside your machine’s travel' });
       const used = N.toolsUsed(p);
       items.push(used.every((t) => t.fluteLength)
         ? { state: 'ok', text: 'Every tool is long enough for its depth' }
@@ -1653,8 +1706,7 @@ export function mountApp(root, host, engine) {
       // The plan's own problems (no tool, a glue gap past the depth, a board too thin): a program with one is not loaded
       for (const w of p.warnings.filter((x) => x.kind === 'notool')) items.push({ state: 'bad', text: w.text });
       // Below the board's bottom (the cut-out aside, which is meant to): the board is too thin for its cut
-      const deep = tooDeep(p);
-      if (deep.length) items.push({ state: 'bad', text: `${deep.map((o) => o.label).join(', ')} go${deep.length > 1 ? '' : 'es'} below the bottom of the ${L(p.stock.thickness)} board, into the spoilboard. Use thicker wood or a shallower depth.` });
+      if (deep) items.push({ state: 'bad', text: deep });
       if (p.ops.some((o) => o.through && o.enabled)) items.push({ state: 'ok', text: `The cut goes ${L(p.job.throughDepth ?? 0.3, S.units === 'in' ? 3 : 1)} into the spoilboard` });
       const cut = p.ops.find((o) => o.kind === 'cutout' && o.enabled);
       if (cut) items.push({ state: 'ok', text: `The cut-out goes ${L(p.job.throughDepth, S.units === 'in' ? 3 : 1)} into the spoilboard${p.job.tabs.enabled ? `, with ${p.job.tabs.count} tabs` : ''}` });
@@ -1753,6 +1805,8 @@ export function mountApp(root, host, engine) {
   window.addEventListener('keydown', sectionEsc, true);
 
   root.addEventListener('click', (e) => {
+    const rb = e.target.closest('[data-act="circles"]');
+    if (rb) { S.circles = !S.circles; rb.setAttribute('aria-pressed', String(S.circles)); paintDrawing(); return savePrefs({ circles: S.circles }); }
     // A shape in the drawing: select it (shift: add or remove); the empty
     // drawing: clear
     const shape = e.target.closest('[data-shape]');
@@ -1776,7 +1830,6 @@ export function mountApp(root, host, engine) {
     if (d.inlayTwobits) { S.job.inlay.twoBits = d.inlayTwobits; return changed(); }
     if (d.inlayDepthby) { S.job.inlay.depthBy = d.inlayDepthby; return changed(); }
     if (d.inlayAngle) return askAngle(+d.inlayAngle);
-    if (d.act === 'save-both') return saveBoth(t);
     if (d.act === 'text-new') return openText();
     if (d.act === 'open-file') return root.querySelector('[data-file]')?.click();
     if (d.act === 'start' || d.act === 'text-close') { ++loadSeq; S.openedFrom = ''; S.openNotes = []; S.noFont = []; listPrograms(); ++textSeq; ++planSeq; S.planning = false; S.loading = ''; S.source = 'file'; S.text = null; S.textKey = null; S.job = null; S.a = null; S.raw = null; S.plan = null; S.part = null; S.result = null; S.simChecks = null; S.fileName = ''; S.bytes = null; S.partKey = null; S.error = ''; S.fromRecent = false; S.sel = new Set(); S.step = 1; S.maxStep = 1; return render(); }
@@ -1813,12 +1866,6 @@ export function mountApp(root, host, engine) {
     if (d.act === 'group-reset') { const g = S.groups.find((x) => x.key === d.group); if (g) for (const i of g.idx) delete S.job.shapes[i]; return changed(); }
     if (d.act === 'sel-reset') { for (const i of S.sel) delete S.job.shapes[i]; return changed(); }
     if (d.toggle === 'tabs') { S.job.tabs.enabled = !S.job.tabs.enabled; return changed(); }
-    if (d.toggle === 'savefm') {
-      S.saveToFm = !S.saveToFm;
-      render();
-      // Not kept: on for this program only, and said so
-      return savePrefs({ saveToFileManager: S.saveToFm }).then((ok) => ok || flash('Couldn’t remember Save to File Manager for next time.'));
-    }
     if (d.toggle === 'chamfer') {
       const c = S.job.chamfer || {};
       S.job.chamfer = c.size > 0 ? { ...c, last: c.size, size: 0 } : { edges: 'all', ...c, size: c.last || CHAMFER.size };
@@ -1837,7 +1884,7 @@ export function mountApp(root, host, engine) {
     if (d.act === 'close') return close();
     if (d.recentOpen) return openRecent(d.recentOpen);
     if (d.forget) return store.forget(d.forget, S.recent).then((l) => { S.recent = l; render(); });
-    if (d.act === 'load') return loadProgram(t);
+    if (d.act === 'load') return loadProgram();
   });
 
   // Scrubbing the bar
@@ -1877,7 +1924,16 @@ export function mountApp(root, host, engine) {
     (slot.querySelector('[data-section-svg]') || slot).innerHTML = renderSection(sectionOf(draft), sectionK(draft), L);
   });
 
+  // The caret stays in the text (as the text tools)
+  root.addEventListener('mousedown', (e) => { if (e.target.closest('.ncc-circles')) e.preventDefault(); });
+
   root.addEventListener('change', (e) => {
+    if (e.target.matches('[data-savefm]')) {
+      S.saveToFm = e.target.checked;
+      // Not kept: on for this program only, and said so
+      savePrefs({ saveToFileManager: S.saveToFm }).then((ok) => ok || flash('Couldn’t remember Save to File Manager for next time.'));
+      return;
+    }
     const t = e.target;
     // A unit field commits each value once: Enter commits it, then the
     // browser's own change event can follow before the dialog redraws
@@ -2013,6 +2069,7 @@ export function mountApp(root, host, engine) {
   root.addEventListener('drop', (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
+    if (S.saving) return;
     root.querySelector('[data-drop]')?.classList.remove('over');
     openFile(e.dataTransfer.files[0]);
   });
@@ -2022,72 +2079,102 @@ export function mountApp(root, host, engine) {
     setTimeout(() => { if (S.toast === text) { S.toast = ''; render(); } }, 2600);
   }
 
-  // Loads the program; with Save to File Manager on, also saves it (as
-  // QuickCut: the free name is looked up while it loads, and the save is
-  // done before the dialog closes, or it would be abandoned)
-  async function loadProgram(btn) {
-    btn.disabled = true;
-    const saving = !!S.saveToFm;
-    const lookup = saving ? freePath(programName()).catch((e) => e) : null;
-    try {
-      const res = await api.post('/api/gcode-files/load-temp', { filename: programName(), content: S.result.gcode });
-      if (!res.ok) throw new Error(`ncSender said ${res.status}`);
-      if (saving) {
-        try {
-          const path = await lookup;
-          if (path instanceof Error) throw path;
-          const saved = await api.post('/api/gcode-files/file/save', { path, content: S.result.gcode });
-          if (!saved.ok) throw new Error(`save failed (${saved.status})`);
-        } catch (e) {
-          alert(`The program was loaded, but saving it to File Manager failed: ${e.message}`);
-        }
-      }
-      close();
-    } catch (e) {
-      btn.disabled = false;
-      flash(`Couldn’t load the program: ${e.message}`);
-    }
+  // While a program loads and saves, only Close works: what is saved is what was on show when Load was pressed
+  const LOCKED = '.ncc-body, .ncc-crumbs, .ncc-start-over, .ncc-back';
+  const lock = () => { for (const e of root.querySelectorAll(LOCKED)) e.inert = !!S.saving; };
+  function showSaving(label) {
+    S.saving = label;
+    const foot = root.querySelector('.ncc-foot');
+    if (foot) foot.innerHTML = footer();
+    lock();
   }
 
-  // Both programs to File Manager, without loading either
-  async function saveBoth(btn) {
-    btn.disabled = true;
+  // Loads the program; with Save to File Manager ticked, also saves it, and an inlay's other two with it (as
+  // QuickCut: the save is done before the dialog closes, or it would be abandoned)
+  async function loadProgram() {
+    if (S.saving || !S.result) return;
+    const sign = isSign(S.job), now = S.job.inlayPart, r = S.result, name = programName();
+    // All of it taken now: closing the dialog lets the saving finish, whatever is opened after it
+    const jobs = !S.saveToFm ? [] : [{ part: now, name, r }];
+    if (jobs.length && !sign) for (const part of ['pocket', 'plug', 'surface']) if (part !== now) jobs.push({ part, name: programName(part), ask: structuredClone(planFor(part)) });
+    const shapes = jobs.length > 1 ? structuredClone(S.shapes) : null;
+    showSaving('Loading\u2026');
     try {
-      const sign = isSign(S.job);
-      for (const part of sign ? ['sign'] : ['pocket', 'plug', 'surface']) {
-        const r = part === S.job.inlayPart && S.result ? S.result : await engine('plan', {
-          tools: S.tools, job: { ...S.job, units: S.units, inlayPart: part }, limits: S.limits, paths: true,
-          gcodeOptions: { name: `${S.fileName} - ${part}`, project: projectOf(), numbering: S.numbering, safeZHeightMm: S.safeZ, safeZCommand: S.safeZCommand },
-          timing: { maxRapid: S.maxRapid || 5000 },
-        });
-        // (as Load: a program whose fast moves go into the material is not saved)
-        if (r.collisions?.length) throw new Error(`the ${part} program has ${r.collisions.length} fast move${r.collisions.length > 1 ? 's' : ''} into the material; nothing more was saved`);
-        if (tooDeep(r.plan).length) throw new Error(`the ${part} program cuts below its board's bottom (the board is too thin); nothing more was saved`);
-        const bad = (r === S.result ? r.plan : withFonts(r.plan)).warnings.find((w) => w.kind === 'notool');
-        if (bad) throw new Error(`the ${part} program: ${bad.text} Nothing more was saved`);
-        const path = await freePath(programName(part));
-        const saved = await api.post('/api/gcode-files/file/save', { path, content: r.gcode });
-        if (!saved.ok) throw new Error(`save failed (${saved.status})`);
-      }
-      flash(sign ? 'Saved the sign\u2019s program to File Manager › inlays.' : 'Saved all three programs to File Manager › inlays.');
+      const res = await api.post('/api/gcode-files/load-temp', { filename: name, content: r.gcode });
+      if (!res.ok) throw new Error(`ncSender said ${res.status}`);
     } catch (e) {
-      flash(`Couldn’t save: ${e.message || e}`);
+      S.saving = '';
+      return flash(`Couldn’t load the program: ${e.message}`);
     }
-    btn.disabled = !S.result;
+    if (jobs.length) {
+      // After any other save still going (this dialog closed during it, and opened again): both would pick one name
+      const before = window.__nciSaving || Promise.resolve();
+      const all = before.then(() => saveAll(jobs, shapes, sign));
+      window.__nciSaving = all.catch(() => {});
+      const failed = await all;
+      if (failed.length) alert(`The program was loaded, but not everything was saved to File Manager.\n\n${failed.join('\n')}`);
+    }
+    if (root.isConnected) close();
+  }
+
+  // What the engine needs to make a part's program, as it is now
+  const planFor = (part) => ({
+    tools: S.tools, job: jobFor(part), limits: S.limits, paths: true,
+    gcodeOptions: { name: headName(part), project: projectOf(), numbering: S.numbering, safeZHeightMm: S.safeZ, safeZCommand: S.safeZCommand },
+    timing: { maxRapid: S.maxRapid || 5000 },
+  });
+
+  // Each program made and saved; what went wrong, in words. An inlay's others are made in a worker of their own, with
+  // the drawing as it was.
+  async function saveAll(jobs, shapes, sign) {
+    const failed = [];
+    let maker = null;
+    try {
+      for (const { part, name, r, ask } of jobs) {
+        showSaving(sign ? 'Saving\u2026' : `Saving the ${part}\u2026`);
+        try {
+          let made = r;
+          if (!made) {
+            if (!maker) { maker = (await engine.side?.()) || engine; await maker('load', { shapes }); }
+            made = await maker('plan', ask);
+            const p = made.plan, why = [hitText(p, made.collisions), travelText(p), ...p.warnings.filter((w) => w.kind === 'notool').map((w) => w.text), deepText(p)].filter(Boolean);
+            if (why.length) throw new Error(why.join(' '));
+            if (!p.ops.some((o) => o.enabled)) continue; // (all of it switched off: no program)
+          }
+          await saveProgram(name, made.gcode);
+        } catch (e) { failed.push(sign ? e.message || String(e) : `The ${part}: ${e.message || e}`); }
+      }
+    } finally { if (maker && maker !== engine) maker.worker?.terminate(); }
+    return failed;
+  }
+
+  // Under the first free name; not again when its newest copy is the same program (loaded twice, or an inlay's
+  // three programs loaded one after the other)
+  async function saveProgram(name, gcode) {
+    const { path, newest } = await freePath(name);
+    if (newest) {
+      const old = await api.get(`/api/gcode-files/file?path=${encodeURIComponent(newest)}`).catch(() => null);
+      if (old?.content === gcode) return;
+    }
+    const saved = await api.post('/api/gcode-files/file/save', { path, content: gcode });
+    if (!saved.ok) throw new Error(`save failed (${saved.status})`);
   }
 
   // The first name not taken in File Manager's inlays folder, from one
-  // listing (asking for each name logged a 404 for every free one)
+  // listing (asking for each name logged a 404 for every free one), and the newest copy under this name
   async function freePath(name) {
-    const stem = name.replace(/\.nc$/, '');
-    const taken = new Set();
-    const walk = (list) => { for (const e of list || []) { if (e.type === 'folder') walk(e.children); else taken.add(e.path); } };
+    const stem = name.replace(/\.nc$/, ''), taken = new Map(); // (in lower case: some computers' folders take Oak and OAK for one name)
+    const walk = (list) => { for (const e of list || []) { if (e.type === 'folder') walk(e.children); else taken.set(e.path.toLowerCase(), e); } };
     walk((await api.get('/api/gcode-files'))?.tree);
+    const at = (e) => Date.parse(e.uploadedAt) || 0;
+    let newest = null, free = null;
     for (let n = 1; n < 1000; n++) {
-      const path = `inlays/${n < 2 ? name : `${stem} (${n}).nc`}`;
-      if (!taken.has(path)) return path;
+      const path = `inlays/${n < 2 ? name : `${stem} (${n}).nc`}`, e = taken.get(path.toLowerCase());
+      if (!e) free ||= path;
+      else if (!newest || at(e) >= at(newest)) newest = e;
     }
-    throw new Error('too many saved copies');
+    if (!free) throw new Error('too many saved copies');
+    return { path: free, newest: newest?.path || null };
   }
 
   function close() {

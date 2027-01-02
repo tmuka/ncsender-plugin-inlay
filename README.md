@@ -39,7 +39,10 @@ V-bit inlays inside ncSender: one drawing, two programs.
   spindle can turn (Spindle power, 2.2 kW unless you change it).
 - Draws the pocket and the plug in section as you change the settings: depth, glue gap, surface gap, lip, V angle (any angle in your Tool Library), and the cut-out.
 - Previews each cut on a model of its stock and checks for collisions. **Load into ncSender** loads the part you are
-  looking at; **Save all three programs to File Manager** saves the set (a sign: its one program).
+  looking at. Tick **Save all three to File Manager** beside it (a sign: **Save to File Manager**) and Load saves the
+  set too; the tick is remembered.
+- **Circles** lays rings over the drawing's grid, 1 in or 10 mm bigger across each, and says the smallest circle it all
+  fits: for round blanks.
 
 **Beta.** Tested in the dev harness and on one machine; cut your first inlay in scrap. The geometry and the plan are
 in [docs/PLAN.md](docs/PLAN.md), with what it does not do yet (straight-bit inlays, plugs as separate pieces for
